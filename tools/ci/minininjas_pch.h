@@ -12,7 +12,6 @@
 #include <cstring>
 
 #include <rex/ppc/func.h>
-#include <rex/type.h>
 
 #include <simde/x86/sse2.h>
 
