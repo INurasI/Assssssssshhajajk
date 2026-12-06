@@ -41,11 +41,14 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 Осталось (для полной Фазы 1):
 
-- [ ] Сборка под NDK r27+ и линковка (в песочнице нет NDK — проверить
-      сигнатуры Window/WindowedAppContext против свежего SDK при первой
-      компиляции; места возможных правок помечены в коде).
-- [ ] `android_native_app_glue` из NDK (`sources/android/native_app_glue`) —
-      подключён в CMake, проверить путь в конкретном NDK.
+- [x] Сборка под NDK r27+ — сигнатуры подтверждены в CI (NDK 27.3.13750724,
+      clang++ aarch64-linux-android29, C++23, `-fsyntax-only`, 11 TU):
+      run 47692913046 зелёный (2026-12-06). Правки по итогам: `ALooper_pollOnce`
+      вместо `ALooper_pollAll`, публичный 1-арг.
+      `ExecutePendingFunctionsFromUIThread`, `Semaphore::Release(count, out_prev)`,
+      конфликт typedef `AAudioStream`, квалификация `conversion::`.
+- [x] `android_native_app_glue` из NDK (`sources/android/native_app_glue`) —
+      путь подтверждён в CI (NTU `windowed_app_main_android.cpp` компилируется).
 - [ ] Прогон SDK-тестов хоста и smoke-тест APK на устройстве.
 
 ## Фаза 2 — Рекомпилированная игра загружается ⏳
@@ -87,15 +90,36 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 - [ ] Замеры по методологии NFS `docs/measuring.md`; тепловые лимиты
       телефона.
 
+## CI (GitHub Actions)
+
+`.github/workflows/build.yml` — обязательный проверочный контур (в песочнице
+нет NDK; все проверки компиляции идут на раннерах GitHub):
+
+- джоба **`checks`**: `sha256sum -c patches/SHA256SUMS`, `bash -n`, `py_compile`,
+  `node --check`, чистое применение **всех 15 патчей** к SDK @ `678f3ff2`;
+- джоба **`android-compile`**: `scripts/prepare-sdk.sh --headers-only`, затем
+  NDK-clang++ (`aarch64-linux-android29`, `-std=c++23 -fsyntax-only`) по 11 TU:
+  7 `android/native/*` + `src/minininjas_gpu_android.cpp`,
+  `src/minininjas_coroutines.cpp`, `src/minininjas_native.cpp`,
+  `src/minininjas_worker_barrier.cpp` (c флагами `MINININJAS_ANDROID=1`,
+  `MINININJAS_DEKO3D=0`); ошибки выгружаются `::error::`-аннотациями,
+  полный лог — артефакт `compile-log`.
+- генерируемый `minininjas_pch.h` в CI заменён стабом `tools/ci/minininjas_pch.h`
+  (только compile-check; в сборку APK не попадает).
+
+Итерации до зелёного статуса проводились по аннотациям ошибок раннера
+(полные логи Actions из песочницы недоступны). Статус: **зелёный
+(2026-12-06, run 47692913046)**.
+
 ## Контроль качества
 
 | Проверка | Статус |
 |----------|--------|
-| `sha256sum -c patches/SHA256SUMS` (14 патчей) | ✅ |
-| Применение 14 патчей к чистому SDK @ `678f3ff2` | ✅ |
+| `sha256sum -c patches/SHA256SUMS` (15 патчей) | ✅ |
+| Применение 15 патчей к чистому SDK @ `678f3ff2` | ✅ |
 | `bash -n scripts/*.sh` | ✅ |
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
 | Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
-| NDK-сборка (arm64-v8a) | ⏳ требуется NDK (r27+, Clang 18+) |
+| NDK-компиляция Android-слоя (CI, 11 TU, NDK 27.3) | ✅ run 47692913046 |
 | Устройство | ⏳ |
