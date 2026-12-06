@@ -96,13 +96,13 @@ bool AndroidAudioDriver::MixFrameInto(float* stereo_out, const StereoFold& fold,
     frame = frames_queued_.front();
     frames_queued_.pop();
   }
-  sequential_6_BE_to_interleaved_2_LE(stereo_out, frame, kChannelSamples, fold, gain);
+  conversion::sequential_6_BE_to_interleaved_2_LE(stereo_out, frame, kChannelSamples, fold, gain);
   {
     std::lock_guard<std::mutex> guard(frames_mutex_);
     frames_unused_.push(frame);
   }
   if (release && semaphore_) {
-    semaphore_->Release(1);
+    semaphore_->Release(1, nullptr);
   }
   return true;
 }
@@ -114,7 +114,7 @@ size_t AndroidAudioDriver::QueuedFrames() {
 
 void AndroidAudioDriver::RequestFrame() {
   if (semaphore_) {
-    semaphore_->Release(1);
+    semaphore_->Release(1, nullptr);
   }
 }
 

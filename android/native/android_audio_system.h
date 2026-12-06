@@ -25,8 +25,6 @@
 #include <rex/audio/downmix.h>
 #include <rex/thread.h>
 
-struct AAudioStream;
-
 namespace rex::audio::android {
 
 // One guest render client. SubmitFrame copies the guest frame and returns;
