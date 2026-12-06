@@ -1,0 +1,64 @@
+Mini Ninjas Android — third-party notices
+
+This repository is an Android port of the Mini Ninjas Xbox 360 static
+recompilation. It adapts code from the projects below; their licenses apply to
+their code and to the parts derived from it. File-level provenance headers and
+docs/DONOR_AUDIT.md (§9) record which files came from where.
+
+Primary sources
+
+- Mini Ninjas NX (https://github.com/infriker/mini-ninjas-nx, GPL-3.0, commit
+  7c83f0017fd16d79a1ef347b2d08d9243f8bddc9): the game layer in src/, shaders/,
+  tools/, patches/, minininjas.toml and the codegen pipeline in scripts/,
+  including its own adaptations of dantes-inferno-nx and its predecessors
+  (ds2-nx, nfsmw-nx, gears2-nx) under GPL-3.0 or later; see
+  LICENSES/dante-third-party-notices.txt.
+
+- nxnative-android (https://github.com/RogelioLB/nxnative-android, MIT,
+  Copyright 2026 seedds, commit d23d7a31080cbb82c2bb1c2c34098b27fd6ba83d):
+  the Android platform layer in android/ (front end, input, audio, video,
+  haptics, APK tooling), adapted from its dm/android sources; built upstream on
+  d2r-mobile (MIT) and the Ryujinx shader translator (MIT). See
+  LICENSES/nxnative-android-MIT.txt.
+
+- NFSMW-NX (https://github.com/StevensND/nfsmw-nx, GPL-3.0 app / BSD-3-Clause
+  sdk / MIT shaders, commit 900e8bdcb73467922da3cb66593d619640de115b):
+  Xenos rendering and optimization references; its vendored ReXGlue SDK layer
+  is BSD-3-Clause and its XenosRecomp-derived shader tools are MIT. See
+  LICENSES/nfsmw-nx-third-party-notices.md.
+
+- NativeXRenderer (https://github.com/ElGuslml/NativeXRenderer, MIT,
+  Copyright 2026 Gustavo Garcia, commit 6af3de0779f7c033d62c7b50009d2f0d17c7b415):
+  ReXGlue-compatible Vulkan renderer architecture used as reference. See
+  LICENSES/nativexrenderer-MIT.txt and
+  LICENSES/nativexrenderer-third-party-notices.md.
+
+Runtime and toolchain
+
+The Switch/Android runtime uses nx-mod/rexglue-sdk-nx and ReXGlue, including
+Xenia contributions, under the BSD-3-Clause terms in LICENSES/rexglue-sdk.txt.
+The XenosRecomp translator-derived code is under the MIT terms in
+LICENSES/xenosrecomp-mit.txt. The pinned SDK source and source patches in this
+repository contain the applicable copyright notices.
+
+The SDK uses FFmpeg and libmspack (LGPL-2.1), fmt, spdlog, SIMDe, ImGui,
+toml++, inja, o1heap and aes_128 (MIT), xxHash (BSD-2-Clause), CLI11
+(BSD-3-Clause), and utfcpp (Boost Software License). Shader tooling can use
+SPIRV-Cross (Apache-2.0) and uam (zlib with separately licensed Mesa parts).
+Their reproduced license texts are in LICENSES/; additional notices are in the
+pinned source trees. For dependency rebuilding and relinking, see
+docs/RELINKING.md.
+
+Switch builds additionally use libnx, deko3d, the compiler and runtime
+libraries from devkitPro; see LICENSES/libnx-license.txt,
+LICENSES/deko3d-license.txt and LICENSES/gcc-runtime-notices.txt (including the
+GCC Runtime Library Exception). Android builds use the Android NDK (Apache-2.0
+with its own notices) and AAudio/MediaCodec platform APIs.
+
+This repository does not include the Xbox executable or game content files.
+Generated translation, shader program bytes and the release shader library are
+derived from the game and are not distributed. Users must supply their own
+supported game data.
+
+Mini Ninjas, Xbox, Nintendo Switch and Android are trademarks of their
+respective owners. This project is not affiliated with or endorsed by them.
