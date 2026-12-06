@@ -15,6 +15,7 @@
 #include <android/input.h>
 #include <android/keycodes.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include <rex/logging.h>
@@ -157,14 +158,17 @@ void AndroidInputDriver::EnumerateDevices(std::vector<DeviceInfo>& out) {
   for (size_t i = 0; i < kSlotCount; ++i) {
     if (g_state.slots[i].connected) {
       DeviceInfo info{};
-      // The InputSystem assigns the cross-driver ordinal.
+      info.id = DeviceId(uint64_t(i) + 1);
+      info.name = i == 0 ? "Android gamepad (player 1)" : "Android gamepad";
+      // info.ordinal is assigned by the InputSystem.
       out.push_back(info);
     }
   }
 }
 
 X_RESULT AndroidInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
-  const size_t slot_index = size_t(id) < kSlotCount ? size_t(id) : 0;
+  const uint64_t raw = uint64_t(id);
+  const size_t slot_index = (raw >= 1 && raw <= kSlotCount) ? size_t(raw - 1) : 0;
   std::lock_guard<std::mutex> guard(g_state.mutex);
   const auto& slot = g_state.slots[slot_index];
   if (!slot.connected) {

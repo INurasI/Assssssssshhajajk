@@ -80,7 +80,9 @@ AndroidWindowedAppContext::AndroidWindowedAppContext(android_app* app) : app_(ap
 }
 
 AndroidWindowedAppContext::~AndroidWindowedAppContext() {
-  EnterDestructor();
+  // Execute leftover pending functions before the loop machinery goes away,
+  // mirroring the shutdown contract documented in WindowedAppContext.
+  ExecutePendingFunctionsFromUIThread();
   if (wake_pipe_[0] >= 0) {
     ALooper* looper = ALooper_forThread();
     if (looper) {
@@ -90,7 +92,6 @@ AndroidWindowedAppContext::~AndroidWindowedAppContext() {
     close(wake_pipe_[1]);
     wake_pipe_[0] = wake_pipe_[1] = -1;
   }
-  ExecutePendingFunctionsFromUIThread(true);
   if (app_) {
     app_->userData = nullptr;
   }

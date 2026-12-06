@@ -18,7 +18,7 @@ jobs:
     name: Лint и патчи SDK
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Контрольные суммы патчей
         run: sha256sum -c patches/SHA256SUMS
@@ -49,7 +49,7 @@ jobs:
     name: NDK-компиляция Android-слоя
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: SDK (заголовки) с патчами
         run: bash scripts/prepare-sdk.sh --headers-only
@@ -75,6 +75,7 @@ jobs:
             -I "$GLUE"
           )
           status=0
+          : > compile.log
           for tu in \
             android/native/android_app_context.cpp \
             android/native/android_surface.cpp \
@@ -88,11 +89,24 @@ jobs:
             src/minininjas_native.cpp \
             src/minininjas_worker_barrier.cpp
           do
-            echo "== $tu"
+            echo "== $tu" | tee -a compile.log
             if ! "$CLANG" --target=aarch64-linux-android29 -std=c++23 -fsyntax-only \
                 -DMINININJAS_ANDROID=1 -DMINININJAS_DEKO3D=0 \
-                "${INCLUDES[@]}" "$tu"; then
+                "${INCLUDES[@]}" "$tu" >> compile.log 2>&1; then
               status=1
             fi
           done
+          # Первые ошибки — в аннотации (устойчивый канал, если лог-блобы
+          # Actions временно недоступны), полный лог — в артефакт.
+          grep -m 20 "error:" compile.log | while IFS= read -r line; do
+            echo "::error::$line"
+          done
           exit $status
+
+      - name: Загрузить compile.log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-log
+          path: compile.log
+          if-no-files-found: ignore

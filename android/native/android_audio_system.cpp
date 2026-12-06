@@ -242,8 +242,7 @@ void AndroidAudioSystem::OutputThreadMain() {
     }
     if (output_->stream) {
       // Blocking write; AAudio paces the loop at the device rate.
-      AAudioStream_write(output_->stream, chunk.data(), kChunkFrames,
-                         kWaitTimeoutNs / 1000000);
+      AAudioStream_write(output_->stream, chunk.data(), kChunkFrames, kWaitTimeoutNs);
     }
   }
 }
