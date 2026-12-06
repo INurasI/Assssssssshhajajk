@@ -1,0 +1,75 @@
+/**
+ * @file        android/native/windowed_app_main_android.cpp
+ * @brief       Entry point for windowed applications on Android (NativeActivity)
+ *
+ * Adapted from rex/ui/windowed_app_main_switch.cpp of nx-mod/rexglue-sdk-nx
+ * (BSD-3-Clause) and nxnative-android dm/android/front_android.c (MIT,
+ * Copyright 2026 seedds), https://github.com/RogelioLB/nxnative-android @
+ * d23d7a31080cbb82c2bb1c2c34098b27fd6ba83d
+ *
+ * The APK's NativeActivity loads libminininjas.so (android.app.lib_name); the
+ * android_native_app_glue spawns this thread and calls android_main. The
+ * registered WindowedApp ("minininjas", see src/main.cpp) runs here.
+ *
+ * @license     GPL-3.0-or-later (combined work); adapted portions keep their
+ *              upstream notices (BSD-3-Clause / MIT).
+ */
+
+#include <cstdlib>
+#include <memory>
+
+#include <android_native_app_glue.h>
+
+#include <rex/cvar.h>
+#include <rex/logging.h>
+#include <rex/ui/windowed_app.h>
+
+#include "android_app_context.h"
+
+namespace {
+
+void AndroidMain(android_app* app) {
+  // Minimal argument surface: cvars can be preset through the activity intent
+  // extra "cvar" ("name=value name2=value2"), like nxnative's env.txt flow.
+  int argc = 1;
+  char arg0[] = "minininjas";
+  char* argv[] = {arg0, nullptr};
+  rex::cvar::Init(argc, argv);
+  rex::cvar::ApplyEnvironment();
+  rex::InitLoggingEarly();
+
+  int result = EXIT_FAILURE;
+  {
+    rex::ui::AndroidWindowedAppContext app_context(app);
+    // The window arrives via APP_CMD_INIT_WINDOW before the app can draw.
+    if (!app_context.WaitForNativeWindow()) {
+      REXLOG_ERROR("Android: no native window; activity destroyed during startup");
+      return;
+    }
+
+    rex::ui::WindowedApp::Creator creator = rex::ui::WindowedApp::GetCreator("minininjas");
+    if (!creator) {
+      REXLOG_ERROR("Android: app 'minininjas' is not registered in this library");
+      return;
+    }
+    std::unique_ptr<rex::ui::WindowedApp> app_instance = creator(app_context);
+
+    const bool initialized = app_instance->OnInitialize();
+    if (!initialized) {
+      REXLOG_ERROR("Android: app initialization failed");
+    }
+    result = initialized ? app_context.RunMainMessageLoop() : EXIT_FAILURE;
+
+    app_instance->InvokeOnDestroy();
+  }
+  rex::FlushLogging();
+  if (app->activity) {
+    ANativeActivity_finish(app->activity);
+  }
+  std::exit(result);
+}
+
+}  // namespace
+
+// android_native_app_glue entry: it spawns the thread that runs this.
+void android_main(android_app* app) { AndroidMain(app); }

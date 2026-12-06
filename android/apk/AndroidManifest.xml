@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AndroidManifest for the Mini Ninjas Android port.
+     Adapted from nxnative-android dm/android/apk/AndroidManifest.xml (MIT,
+     Copyright 2026 seedds). GPL-3.0-or-later combined work. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.minininjas.android"
+    android:versionCode="1"
+    android:versionName="0.1.0-dev">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+    <uses-feature android:glEsVersion="0x00030002" />
+    <uses-feature android:name="android.hardware.vulkan.level" android:required="true" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Game files are pushed to Android/data/<package>/files; no storage permission. -->
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:label="Mini Ninjas"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:allowBackup="false"
+        android:hasCode="false"
+        android:extractNativeLibs="true">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:label="Mini Ninjas"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="minininjas" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
