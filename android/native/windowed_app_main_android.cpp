@@ -17,14 +17,17 @@
 
 #include <cstdlib>
 #include <memory>
+#include <string>
 
 #include <android_native_app_glue.h>
+#include <android/native_activity.h>
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/ui/windowed_app.h>
 
 #include "android_app_context.h"
+#include "haptics_android.h"
 
 namespace {
 
@@ -37,6 +40,27 @@ void AndroidMain(android_app* app) {
   rex::cvar::Init(argc, argv);
   rex::cvar::ApplyEnvironment();
   rex::InitLoggingEarly();
+
+  // Game data, saves and cache locations (consumed by
+  // MiniNinjasApp::OnConfigurePaths in src/minininjas_app.h). Game files are
+  // pushed to <externalDataPath>/game; saves stay in internal storage so an
+  // app update keeps them (nxnative-android convention).
+  if (app->activity) {
+    const char* external = app->activity->externalDataPath;
+    const char* internal = app->activity->internalDataPath;
+    const char* data = external ? external : internal;
+    if (data) {
+      static std::string game_root = std::string(data) + "/game";
+      setenv("MINININJAS_GAME_ROOT", game_root.c_str(), 1);
+    }
+    if (internal) {
+      static std::string save_root = std::string(internal) + "/saves";
+      static std::string cache_root = std::string(internal) + "/cache";
+      setenv("MINININJAS_SAVE_ROOT", save_root.c_str(), 1);
+      setenv("MINININJAS_CACHE_ROOT", cache_root.c_str(), 1);
+    }
+    rex::input::android::HapticsInit(app->activity);
+  }
 
   int result = EXIT_FAILURE;
   {

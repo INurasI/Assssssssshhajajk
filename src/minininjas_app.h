@@ -7,6 +7,7 @@
 #include <rex/runtime.h>
 #include <rex/memory.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -67,9 +68,28 @@ class MiniNinjasApp : public rex::ReXApp {
 
   void OnConfigurePaths(rex::PathConfig& paths) override {
     if (!paths.game_data_root.empty()) return;
+#if MINININJAS_ANDROID
+    // The NativeActivity glue exports these before the app starts
+    // (android/native/windowed_app_main_android.cpp):
+    //   MINININJAS_GAME_ROOT = <externalDataPath>/game   (scenes, movies, default.xex)
+    //   MINININJAS_SAVE_ROOT = <internalDataPath>/saves
+    //   MINININJAS_CACHE_ROOT = <internalDataPath>/cache
+    if (const char* root = std::getenv("MINININJAS_GAME_ROOT"); root && *root) {
+      paths.game_data_root = root;
+    } else {
+      paths.game_data_root = "/sdcard/Android/data/org.minininjas.android/files/game";
+    }
+    if (const char* saves = std::getenv("MINININJAS_SAVE_ROOT"); saves && *saves) {
+      paths.user_data_root = saves;
+    }
+    if (const char* cache = std::getenv("MINININJAS_CACHE_ROOT"); cache && *cache) {
+      paths.cache_root = cache;
+    }
+#else
     const auto folder = rex::filesystem::GetExecutableFolder();
     // Some standalone NRO loaders do not supply argv[0].
     paths.game_data_root = (folder.empty() ? std::filesystem::path("/switch/mini-ninjas") : folder) / "game";
+#endif
   }
 
   void OnPostLoadXexImage() override {
