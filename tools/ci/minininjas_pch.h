@@ -11,9 +11,12 @@
 #include <cstdint>
 #include <cstring>
 
+#include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
 
 #include <simde/x86/sse2.h>
+#include <simde/x86/sse4.1.h>
+#include <simde/x86/ssse3.h>
 
 #if defined(__aarch64__)
 #include <arm_neon.h>
