@@ -64,9 +64,7 @@ jobs:
           GLUE="$NDK/sources/android/native_app_glue"
           echo "NDK: $NDK"
           # minininjas_pch.h генерируется codegen'ом (scripts/generate.sh);
-          # для compile-check без игровых данных — пустой стаб.
-          mkdir -p build/ci-stub
-          echo '// CI stub: реальный minininjas_pch.h создаёт scripts/generate.sh' > build/ci-stub/minininjas_pch.h
+          # для compile-check без игровых данных — стаб tools/ci/minininjas_pch.h.
           INCLUDES=(
             -I sdk/include -I sdk/android_shim
             -I sdk/thirdparty/simde -I sdk/thirdparty/fmt/include
@@ -75,7 +73,7 @@ jobs:
             -I sdk/thirdparty/vulkan-memory-allocator/include
             -I sdk/thirdparty/spirv-headers/include -I sdk/thirdparty/utfcpp/source
             -I sdk/thirdparty/o1heap -I sdk/thirdparty/inja/single_include
-            -I android/native -I src -I build/ci-stub
+            -I android/native -I src -I tools/ci
             -I "$GLUE"
           )
           status=0
