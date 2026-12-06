@@ -27,6 +27,16 @@ if compgen -G "patches/android-*.patch" > /dev/null; then
     git -C sdk apply "../$p"
   done
 fi
+# --headers-only: just the header dependencies a compile-check needs
+# (CI runs this; the full build needs all submodules).
+if [ "${1:-}" = "--headers-only" ]; then
+  git -C sdk submodule update --init --depth 1 --jobs "${JOBS:-4}" \
+    thirdparty/simde thirdparty/xxHash thirdparty/spdlog thirdparty/fmt \
+    thirdparty/tomlplusplus thirdparty/utfcpp thirdparty/o1heap thirdparty/inja \
+    thirdparty/vulkan-headers thirdparty/vulkan-memory-allocator thirdparty/spirv-headers
+  echo 'Pinned SDK and header submodules ready (headers-only).'
+  exit 0
+fi
 git -C sdk submodule update --init --depth 1 --jobs "${JOBS:-4}" \
   thirdparty/cli11 thirdparty/libmspack thirdparty/FFmpeg thirdparty/tomlplusplus \
   thirdparty/simde thirdparty/xxHash thirdparty/spdlog thirdparty/fmt thirdparty/utfcpp \

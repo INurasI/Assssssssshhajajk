@@ -1,0 +1,98 @@
+# CI: проверки и NDK-компиляция Android-слоя Mini Ninjas.
+#
+# Полная сборка игры требует пользовательского default.xex (кодогенерация
+# выполняется локально, scripts/generate.sh — игровые данные в CI не попадают).
+# Здесь проверяются: целостность патчей SDK, синтаксис, применимость всех
+# патчей к чистому SDK и компиляция платформенного слоя настоящим NDK-clang
+# (arm64-v8a, libc++) против заголовков патченого SDK.
+name: build
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: Лint и патчи SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Контрольные суммы патчей
+        run: sha256sum -c patches/SHA256SUMS
+
+      - name: Синтаксис shell / python / node
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 -m py_compile android/tools/build_apk.py tools/*.py
+          shopt -s nullglob
+          for f in tools/perf/*.cjs tools/*.cjs tools/*.py; do
+            case "$f" in
+              *.cjs) node --check "$f" ;;
+            esac
+          done
+
+      - name: Применимость всех патчей к чистому SDK @ 678f3ff2
+        run: |
+          git clone --quiet --no-checkout https://github.com/nx-mod/rexglue-sdk-nx.git sdk-check
+          git -C sdk-check checkout --quiet --detach 678f3ff20ef4229b2653410da7e8328973b2f081
+          while read -r hash path; do
+            echo "== $path"
+            git -C sdk-check apply --check "$GITHUB_WORKSPACE/$path"
+            git -C sdk-check apply "$GITHUB_WORKSPACE/$path"
+          done < patches/SHA256SUMS
+          echo "all $(wc -l < patches/SHA256SUMS) patches apply cleanly"
+
+  android-compile:
+    name: NDK-компиляция Android-слоя
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SDK (заголовки) с патчами
+        run: bash scripts/prepare-sdk.sh --headers-only
+
+      - name: Компиляция TU (arm64-v8a, NDK clang, C++23)
+        run: |
+          NDK="${ANDROID_NDK_ROOT:-$ANDROID_NDK_LATEST_HOME}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          fi
+          CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          GLUE="$NDK/sources/android/native_app_glue"
+          echo "NDK: $NDK"
+          INCLUDES=(
+            -I sdk/include -I sdk/android_shim
+            -I sdk/thirdparty/simde -I sdk/thirdparty/fmt/include
+            -I sdk/thirdparty/spdlog/include -I sdk/thirdparty/xxHash
+            -I sdk/thirdparty/tomlplusplus -I sdk/thirdparty/vulkan-headers/include
+            -I sdk/thirdparty/vulkan-memory-allocator/include
+            -I sdk/thirdparty/spirv-headers/include -I sdk/thirdparty/utfcpp/source
+            -I sdk/thirdparty/o1heap -I sdk/thirdparty/inja/single_include
+            -I android/native -I src
+            -I "$GLUE"
+          )
+          status=0
+          for tu in \
+            android/native/android_app_context.cpp \
+            android/native/android_surface.cpp \
+            android/native/android_window.cpp \
+            android/native/windowed_app_main_android.cpp \
+            android/native/android_audio_system.cpp \
+            android/native/android_input_driver.cpp \
+            android/native/haptics_android.cpp \
+            src/minininjas_gpu_android.cpp \
+            src/minininjas_coroutines.cpp \
+            src/minininjas_native.cpp \
+            src/minininjas_worker_barrier.cpp
+          do
+            echo "== $tu"
+            if ! "$CLANG" --target=aarch64-linux-android29 -std=c++23 -fsyntax-only \
+                -DMINININJAS_ANDROID=1 -DMINININJAS_DEKO3D=0 \
+                "${INCLUDES[@]}" "$tu"; then
+              status=1
+            fi
+          done
+          exit $status
