@@ -1,0 +1,28 @@
+diff --git a/include/rex/string/numeric.h b/include/rex/string/numeric.h
+index 85994c7..06b9456 100644
+--- a/include/rex/string/numeric.h
++++ b/include/rex/string/numeric.h
+@@ -189,7 +189,11 @@ inline T fpfs(const std::string_view value, bool force_hex) {
+     }
+     std::memcpy(&result, &pun, sizeof(PUN));
+   } else {
+-#if REX_PLATFORM_MAC
++// libc++ without floating-point from_chars (Apple's, and the Android NDK's
++// before the full charconv) needs the portable path too.
++#if REX_PLATFORM_MAC || \
++    (defined(_LIBCPP_VERSION) && \
++     (!defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 202306L))
+     auto [p, error] = portable_float_from_chars(range.data(), range.data() + range.size(), result);
+ #else
+     auto [p, error] = std::from_chars(range.data(), range.data() + range.size(), result,
+@@ -316,7 +320,9 @@ inline vec128_t from_string<vec128_t>(const std::string_view value, bool force_h
+         assert_always();
+         return vec128_t();
+       }
+-#if REX_PLATFORM_MAC
++#if REX_PLATFORM_MAC || \
++    (defined(_LIBCPP_VERSION) && \
++     (!defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 202306L))
+       auto result = detail::portable_float_from_chars(p, end, v.f32[i]);
+ #else
+       auto result = std::from_chars(p, end, v.f32[i], std::chars_format::general);

@@ -114,11 +114,11 @@ bool AndroidWindowedAppContext::WaitForNativeWindow() {
     int events = 0;
     android_poll_source* source = nullptr;
     // 100 ms cap so a posted function cannot starve while we wait.
-    ALooper_pollAll(100, nullptr, &events, reinterpret_cast<void**>(&source));
+    ALooper_pollOnce(100, nullptr, &events, reinterpret_cast<void**>(&source));
     if (source) {
       source->process(app_, source);
     }
-    ExecutePendingFunctionsFromUIThread(false);
+    ExecutePendingFunctionsFromUIThread();
   }
   return native_window_ != nullptr;
 }
@@ -127,11 +127,11 @@ int AndroidWindowedAppContext::RunMainMessageLoop() {
   while (!quit_requested_ && !(app_ && app_->destroyRequested)) {
     int events = 0;
     android_poll_source* source = nullptr;
-    ALooper_pollAll(-1, nullptr, &events, reinterpret_cast<void**>(&source));
+    ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
     if (source) {
       source->process(app_, source);
     }
-    ExecutePendingFunctionsFromUIThread(false);
+    ExecutePendingFunctionsFromUIThread();
     if (focus_changed_) {
       focus_changed_ = false;
       for (WindowAndroid* window : windows_) {
