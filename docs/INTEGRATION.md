@@ -20,9 +20,11 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       `tools/`, `patches/`, `minininjas.toml`, `docs/building.md` и др.
 - [x] `scripts/prepare-sdk.sh`: пин nx-mod/rexglue-sdk-nx @ `678f3ff2`,
       12 игровых патчей + `patches/android-0001-sdk-android-platform.patch`
-      (Android-ветки CMake без SDL, shim AAudio-бэкенда, фабрика input-драйвера).
-      Все 13 патчей проверены: применяются чисто, контрольные суммы в
-      `patches/SHA256SUMS`.
+      (Android-ветки CMake без SDL, shim AAudio-бэкенда, фабрика input-драйвера)
+      + `patches/android-0002-sdk-chrono-fallback.patch` (переносимый fallback
+      `clock_time_conversion` для libc++ без C++20-chrono; найден при
+      компиляционной проверке). Все 14 патчей проверены: применяются чисто,
+      контрольные суммы в `patches/SHA256SUMS`.
 - [x] Платформенный слой `android/native/` (см. `android/README.md` —
       provenance-таблица): `AndroidWindowedAppContext`, `WindowAndroid`,
       `AndroidNativeWindowSurface`, NativeActivity-вход (`android_main`),
@@ -89,10 +91,11 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 | Проверка | Статус |
 |----------|--------|
-| `sha256sum -c patches/SHA256SUMS` (13 патчей) | ✅ |
-| Применение 13 патчей к чистому SDK @ `678f3ff2` | ✅ |
+| `sha256sum -c patches/SHA256SUMS` (14 патчей) | ✅ |
+| Применение 14 патчей к чистому SDK @ `678f3ff2` | ✅ |
 | `bash -n scripts/*.sh` | ✅ |
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
-| NDK-сборка | ⏳ требуется NDK (r27+, Clang 18+) |
+| Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
+| NDK-сборка (arm64-v8a) | ⏳ требуется NDK (r27+, Clang 18+) |
 | Устройство | ⏳ |

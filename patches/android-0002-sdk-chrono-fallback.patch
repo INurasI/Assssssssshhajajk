@@ -1,0 +1,17 @@
+diff --git a/include/rex/chrono/chrono.h b/include/rex/chrono/chrono.h
+index d876846..9f03052 100644
+--- a/include/rex/chrono/chrono.h
++++ b/include/rex/chrono/chrono.h
+@@ -116,8 +116,10 @@ using XSystemClock = detail::NtSystemClock<detail::Domain::Guest>;
+ 
+ namespace std::chrono {
+ 
+-#ifdef __APPLE__
+-// Apple libc++ does not expose clock_time_conversion or clock_cast.
++// Apple libc++ does not expose clock_time_conversion or clock_cast, and
++// neither do libstdc++ before GCC 14 nor some libc++ builds without the full
++// C++20 chrono-clocks feature (e.g. Android NDK profiles, zig's libc++).
++#if defined(__APPLE__) || !defined(__cpp_lib_chrono) || __cpp_lib_chrono < 201907L
+ template <class, class>
+ struct clock_time_conversion {};
+ 
