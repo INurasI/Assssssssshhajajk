@@ -23,3 +23,4 @@ ca5333ac331e9162dbc271058936d5fefba1751f906a9143727d3baa4122cd1e  patches/androi
 4053be43ce90d367d5e91500ce373b181ca3e53b07184a7d0e675348506a6e41  patches/android-0011-sdk-static-linkage.patch
 47370ebc842270da40236dff8e6d0ffe0f9513d12c03ee089ca1510274b81af7  patches/android-0012-glslang-include-root.patch
 ba0e809492f9ce2131c28d98fe233fb1fb4c57eae9670542caada20701f0309e  patches/android-0013-android-app-entry.patch
+a4dacedfacc4fa120fe0b372c2006e1ce7aa44c6f1fdb3e25bda52c50cf5248c  android-0014-sdl-desktop-backends-toggle.patch

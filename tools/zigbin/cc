@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Thin wrapper so CMake can use zig as the host C compiler.
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-/tmp/zigcache}"
+exec python3 -m ziglang cc "$@"
