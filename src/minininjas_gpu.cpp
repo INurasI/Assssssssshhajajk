@@ -1221,13 +1221,13 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 
 }  // namespace
 
-#if MINININJAS_X360_VULKAN
-REXCVAR_DEFINE_BOOL(minininjas_gpu_verify, false, "MiniNinjas",
-    "Compare the reader's register mirror with the engine's register file after draws (NXR observer methodology)");
-#endif
-
 std::unique_ptr<rex::system::IGraphicsSystem> CreateGraphicsSystem() {
   return std::make_unique<RingGraphicsSystem>();
 }
 
 }  // namespace minininjas::gpu
+
+#if MINININJAS_X360_VULKAN
+REXCVAR_DEFINE_BOOL(minininjas_gpu_verify, false, "MiniNinjas",
+    "Compare the reader's register mirror with the engine's register file after draws (NXR observer methodology)");
+#endif
