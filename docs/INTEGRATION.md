@@ -81,12 +81,17 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       (`rex/x360/deko/minininjas_full_frame.h`, portable constexpr),
       окклюзии (kFakeSampleCount), полная статистика C2–C6. Декод регистров —
       BSD-3 `rex/x360/decodificador.h`.
-- [ ] **GPU-seams (следующий шаг, помечены TODO(phase-3) в коде):**
-      создание/резолв Vulkan-изображений по (base, format, pitch) и untiling
-      текстур (порт из BSD-3 `sdk/src/x360/deko/{destinos,dibujos,texturas}.cpp`
-      на `rex/graphics/vulkan`); blit в `VulkanGuestOutputRefreshContext`
-      через `Presenter::RefreshGuestOutput` (сигнал примитивов); трансляция
-      регистров+шейдеров в Vulkan-draw (pipeline_cache/primitive_processor).
+- [x] **GPU-seams (2026-12-06):** `DestinosVulkan` теперь работает с реальным
+      Vulkan: изображения по (base, format, pitch) через VMA, clear-резолвы
+      (копия с очисткой — реальный контент, титульный экран/видео), blit
+      в `VulkanGuestOutputRefreshContext` через `Presenter::RefreshGuestOutput`
+      с барьерами по контракту и submit на queue 0; гистограмма интервалов
+      Swap (11 корзин) для замеров Фазы 4. `src/minininjas_cvars.cpp` —
+      определения cvar для линковки Android без deko-бэкенда.
+- [ ] **Осталось (GPU):** content-резолв (исходный render target → резолва,
+      усреднение MSAA) — порт `RenderDk::Copiar3D`; трансляция draw
+      (регистры+шейдеры → Vulkan) — порт `dibujos.cpp` на
+      `rex/graphics/vulkan` pipeline_cache/primitive_processor.
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
       `shaders/ds_shader_library.*` — подключены, TU собираются) +
@@ -117,7 +122,7 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 - джоба **`checks`**: `sha256sum -c patches/SHA256SUMS`, `bash -n`, `py_compile`,
   `node --check`, чистое применение **всех 15 патчей** к SDK @ `678f3ff2`;
 - джоба **`android-compile`**: `scripts/prepare-sdk.sh --headers-only`, затем
-  NDK-clang++ (`aarch64-linux-android29`, `-std=c++23 -fsyntax-only`) по 15 TU:
+  NDK-clang++ (`aarch64-linux-android29`, `-std=c++23 -fsyntax-only`) по 16 TU:
   7 `android/native/*` + `src/minininjas_gpu_android.cpp`,
   `src/minininjas_gpu.cpp` (режим `MINININJAS_X360_VULKAN`),
   `src/minininjas_nativo_destinos.cpp`, `src/minininjas_shaders.cpp`,
@@ -143,5 +148,5 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
 | Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
-| NDK-компиляция Android-слоя (CI, 15 TU, NDK 27.3) | ✅ run 47738408679 |
+| NDK-компиляция Android-слоя (CI, 16 TU, NDK 27.3) | ✅ run 47741982962 |
 | Устройство | ⏳ |
