@@ -45,9 +45,9 @@ def find_build_tools(sdk: pathlib.Path | None) -> pathlib.Path:
     return versions[-1]
 
 
-def run(cmd: list[str]) -> None:
+def run(cmd: list[str], cwd: pathlib.Path | None = None) -> None:
     print("+", " ".join(str(c) for c in cmd))
-    subprocess.run([str(c) for c in cmd], check=True)
+    subprocess.run([str(c) for c in cmd], check=True, cwd=cwd)
 
 
 def ensure_keystore(path: pathlib.Path) -> None:
