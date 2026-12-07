@@ -35,6 +35,11 @@
 
 ## Сборка (порядок)
 
+После потери untracked-слоёв (rewind рабочего окружения) всё быстрое
+восстанавливается одним скриптом: `bash tools/ndk-lite/setup-sysroot.sh`
+(заголовки положите в `tools/ndk-lite/headers/`, libc++ соберёт сам;
+`--skip-libcxx` пропускает долгую пересборку статики).
+
 ```bash
 bash scripts/prepare-sdk.sh && bash scripts/build-host.sh && bash scripts/generate.sh
 export ANDROID_NDK="$PWD/tools/ndk-lite/ndk-root"
