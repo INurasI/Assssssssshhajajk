@@ -79,14 +79,23 @@ set(guest_tables "${MINININJAS_GENERATED_DIR}/minininjas_init.cpp"
                 "${MINININJAS_GENERATED_DIR}/minininjas_register.cpp")
 list(REMOVE_ITEM GENERATED_SOURCES ${guest_tables})
 find_program(MINININJAS_NODE NAMES node nodejs REQUIRED NO_CMAKE_FIND_ROOT_PATH)
-set(local_reg_source "${CMAKE_CURRENT_BINARY_DIR}/minininjas_local_regs.cpp")
-set(local_reg_dispatch "${CMAKE_CURRENT_BINARY_DIR}/minininjas_local_dispatch.cpp")
 set(local_reg_tools "${CMAKE_CURRENT_SOURCE_DIR}/tools/perf")
-add_custom_command(OUTPUT "${local_reg_source}" "${local_reg_dispatch}"
-  COMMAND "${MINININJAS_NODE}" "${local_reg_tools}/localize_regs.cjs" "${MINININJAS_GENERATED_DIR}"
-    "${local_reg_source}" "${local_reg_dispatch}"
-  DEPENDS "${local_reg_tools}/localize_regs.cjs" "${local_reg_tools}/local_regs.json" ${GENERATED_SOURCES}
-  VERBATIM)
+# CI link-smoke: stub generated code without the XEX gate; the localize tool
+# pins real function bodies (sha256 in local_regs.json), so the smoke build
+# links trivial stubs instead of running it.
+option(MINININJAS_LINK_SMOKE "Link stub generated game code (CI link smoke, no game data)" OFF)
+if(MINININJAS_LINK_SMOKE)
+  set(local_reg_source "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci/link_smoke/local_regs_stub.cpp")
+  set(local_reg_dispatch "${CMAKE_CURRENT_SOURCE_DIR}/tools/ci/link_smoke/local_dispatch_stub.cpp")
+else()
+  set(local_reg_source "${CMAKE_CURRENT_BINARY_DIR}/minininjas_local_regs.cpp")
+  set(local_reg_dispatch "${CMAKE_CURRENT_BINARY_DIR}/minininjas_local_dispatch.cpp")
+  add_custom_command(OUTPUT "${local_reg_source}" "${local_reg_dispatch}"
+    COMMAND "${MINININJAS_NODE}" "${local_reg_tools}/localize_regs.cjs" "${MINININJAS_GENERATED_DIR}"
+      "${local_reg_source}" "${local_reg_dispatch}"
+    DEPENDS "${local_reg_tools}/localize_regs.cjs" "${local_reg_tools}/local_regs.json" ${GENERATED_SOURCES}
+    VERBATIM)
+endif()
 add_library(minininjas_recomp OBJECT ${GENERATED_SOURCES})
 target_include_directories(minininjas_recomp PRIVATE "${MINININJAS_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(minininjas_recomp PRIVATE rex::runtime)

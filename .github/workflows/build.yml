@@ -1,10 +1,11 @@
-# CI: проверки и NDK-компиляция Android-слоя Mini Ninjas.
+# CI: проверки, NDK-компиляция Android-слоя и смоук-линк Mini Ninjas.
 #
 # Полная сборка игры требует пользовательского default.xex (кодогенерация
 # выполняется локально, scripts/generate.sh — игровые данные в CI не попадают).
 # Здесь проверяются: целостность патчей SDK, синтаксис, применимость всех
-# патчей к чистому SDK и компиляция платформенного слоя настоящим NDK-clang
-# (arm64-v8a, libc++) против заголовков патченого SDK.
+# патчей к чистому SDK, компиляция платформенного слоя настоящим NDK-clang
+# (arm64-v8a, libc++) против заголовков патченого SDK и полный линк
+# libmininicjas.so против стабов генерации (tools/ci/link_smoke).
 name: build
 
 on:
@@ -122,3 +123,31 @@ jobs:
           name: compile-log
           path: compile.log
           if-no-files-found: ignore
+
+  android-link:
+    name: Линк libminininjas.so (смоук без XEX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: SDK с патчами (полные сабмодули)
+        run: bash scripts/prepare-sdk.sh
+
+      - name: Конфигурация и линк libminininjas.so (NDK, стаб генерации)
+        run: |
+          NDK="${ANDROID_NDK_ROOT:-$ANDROID_NDK_LATEST_HOME}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          fi
+          echo "NDK: $NDK"
+          cmake -G Ninja -S . -B build/link \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMINININJAS_TARGET=android \
+            -DMINININJAS_LINK_SMOKE=ON \
+            -DMINININJAS_GENERATED_DIR="$GITHUB_WORKSPACE/tools/ci/link_smoke"
+          cmake --build build/link
+          ls -la build/link/*.so
+          echo "link smoke OK"
