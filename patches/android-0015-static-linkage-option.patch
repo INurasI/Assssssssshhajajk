@@ -1,0 +1,41 @@
+diff --git a/src/system/CMakeLists.txt b/src/system/CMakeLists.txt
+--- a/src/system/CMakeLists.txt
++++ b/src/system/CMakeLists.txt
+@@ -48,7 +48,8 @@
+     xex_module.cpp
+ )
+ 
+-if(REXGLUE_PLATFORM_SWITCH OR ANDROID)
++option(REXGLUE_STATIC_LINKAGE "Link rexruntime/rexgpu-xenos statically (single-image builds; avoids duplicated static libc++ across DSOs)" OFF)
++if(REXGLUE_PLATFORM_SWITCH OR ANDROID OR REXGLUE_STATIC_LINKAGE)
+     # A NRO is a single static executable: no shared libraries, no dlopen.
+     # The Android NativeActivity app is likewise one libminininjas.so, and its
+     # title-side symbols resolve only when linked together with the SDK.
+diff --git a/src/graphics/CMakeLists.txt b/src/graphics/CMakeLists.txt
+--- a/src/graphics/CMakeLists.txt
++++ b/src/graphics/CMakeLists.txt
+@@ -96,7 +96,7 @@
+         ${REXGPU_XENOS_D3D12_SOURCES})
+ endif()
+ 
+-if(REXGLUE_PLATFORM_SWITCH OR ANDROID)
++if(REXGLUE_PLATFORM_SWITCH OR ANDROID OR REXGLUE_STATIC_LINKAGE)
+     # Linked into the executable (gpu_plugin_loader.cpp calls rex_gpu_create
+     # directly); a NRO cannot load plugins at run time, and the Android
+     # NativeActivity app is one libminininjas.so with no plugin dlopens.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -328,7 +328,11 @@
+ # SDK install/export rules (skipped when consumed as a subdirectory)
+ if(PROJECT_IS_TOP_LEVEL)
+     include(cmake/rexglue_devenv.cmake)
+-    include(cmake/rexglue_install.cmake)
++    # Static linkage exports would need every rex* target in the export set;
++    # single-image builds do not consume install(EXPORT) anyway.
++    if(NOT REXGLUE_STATIC_LINKAGE)
++        include(cmake/rexglue_install.cmake)
++    endif()
+ else()
+     # When consumed via add_subdirectory(), provide the same interface as find_package().
+     # This sets REXGLUE_SHARE_DIR and makes rexglue_configure_target() available.

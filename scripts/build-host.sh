@@ -36,6 +36,9 @@ cmake -S sdk -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DSDL_KMSDRM=OFF -DSDL_RPI=OFF -DSDL_VIVANTE=OFF -DSDL_ROCKCHIP=OFF \
   -DSDL_HIDAPI=OFF -DSDL_HIDAPI_JOYSTICK=OFF -DSDL_HIDAPI_LIBUSB=OFF \
   -DSDL_LIBURING=OFF -DSDL_GPU_OPENXR=OFF -DSDL_OPENVR=OFF \
+  -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/tools/host-shim/lib" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-L$PWD/tools/host-shim/lib" \
+  -DREXGLUE_STATIC_LINKAGE=ON \
   ${REXGLUE_HOST_SDL_FLAGS:-}
 cmake --build build/host --target rexglue -j "${JOBS:-4}"
 sdk/out/linux-amd64/rexglue --version
