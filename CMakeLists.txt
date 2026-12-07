@@ -7,7 +7,7 @@
 # generated translation against the SDK's Vulkan Xenos backend plus the
 # Android platform layer in android/native (see docs/INTEGRATION.md).
 cmake_minimum_required(VERSION 3.25)
-project(minininjas LANGUAGES CXX)
+project(minininjas LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
