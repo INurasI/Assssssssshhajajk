@@ -134,10 +134,13 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 ## Фаза 4 — Оптимизации ⏳
 
-> **Веха CI (2026-12-07, ран `47777548234`):** все три джобы зелёные —
+> **Веха CI (2026-12-07, ран `47783780787`):** все джобы зелёные —
 > `checks` (25 патчей), `android-compile` (17 TU), `android-link` (полный
-> prepare-sdk + Ninja-сборка + линк `libminininjas.so`, arm64-v8a/android-29/
-> Release, LINK_SMOKE=ON). Дальше — замеры на устройстве (нужен
+> prepare-sdk + Ninja-сборка + линк `minininjas.so`, arm64-v8a/android-29/
+> Release, LINK_SMOKE=ON) + **упаковка смоук-APK** (`build_apk.py`:
+> aapt2/zipalign/apksigner, debug-подпись; артефакт `mini-ninjas-smoke-apk`).
+> В ходе вехи исправлены баги `build_apk.py` (sorted(Path), cwd в run(),
+> относительные пути). Дальше — замеры на устройстве (нужен
 > `assets/game/default.xex`, см. [DEVICE.md](DEVICE.md)).
 
 - [ ] Уже включено: guarded helper/direct-call + `local_regs` (MN-NX
