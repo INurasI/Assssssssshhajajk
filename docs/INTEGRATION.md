@@ -99,11 +99,26 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       Guard от straddle-пакетов на кольцевой границе. Создание движка
       отложено до окна/кернела (порядок «презентация раньше headless» —
       требование SDK). glslang-сабмодуль + include добавлены в CI.
-- [ ] **Осталось (GPU):** контент-resolve и draw-translation теперь идут
+- [x] **Оффлайн-трансляция шейдеров — в форме движка (`9ac7040`):**
+      рантайм-трансляция Xenos→SPIR-V кэшируется между запусками
+      (`InitializeShaderStorage`, title `534307E4`, Android —
+      `MINININJAS_CACHE_ROOT`). Библиотека `.dslib` (MN-NX) подключена для
+      идентификации шейдеров MN. **Не переиспользовано:** NXNA
+      `tools/spv_android.py` — фиксы специфичны под их транслятор
+      (`dmsh_xlate`, дескрипторы «всё в set 0», интерлок, NVN z/w-ремап):
+      наш транслятор — SDK `spirv_translator`, другие конвенции; методология
+      пост-прохода SPIR-V зафиксирована как ориентир (при необходимости
+      мобильных обходов драйверов).
+- [x] **Линк SDK graphics-стека (`73740fb`):** в CMake-линк добавлены
+      `rex::core/filesystem/ui/input/audio/gpu-xenos` (одного `rex::runtime`
+      для Vulkan-движка недостаточно); `tools/check_cmake_targets.py`
+      валидирует rex::*-цели в CI.
+- [ ] **Осталось (GPU):** контент-resolve и draw-translation идут
       generic-конвейером (SDK `render_target_cache`/`pipeline_cache`); из
       nfsmw-оптимизаций (cvar `nfsmw_*`) активна их generic-часть; deko-специфика
-      остаётся справочной. Оффлайн-перевод шейдеров — следующий шаг
-      (сейчас рантайм-трансляция).
+      остаётся справочной. Верификация observer/trace (NXR) и патчи
+      травы/воды — следующие шаги (для гибридного пути шейдеры травы/воды
+      рендерятся штатной трансляцией движка; патчи dslib-пути — для deko).
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
       `shaders/ds_shader_library.*` — подключены, TU собираются) +
@@ -160,5 +175,5 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
 | Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
-| NDK-компиляция Android-слоя (CI, 16 TU, NDK 27.3) | ✅ run 47748338912 (гибридный движок) |
+| NDK-компиляция Android-слоя (CI, 16 TU, NDK 27.3) | ✅ run 47749679357 (гибрид + линк-цели) |
 | Устройство | ⏳ |
