@@ -1,8 +1,6 @@
-diff --git a/include/rex/audio/xma/context.h b/include/rex/audio/xma/context.h
-index 665602b..7e92e08 100644
 --- a/include/rex/audio/xma/context.h
 +++ b/include/rex/audio/xma/context.h
-@@ -120,7 +120,44 @@ struct XMA_CONTEXT_DATA {
+@@ -120,7 +120,12 @@
    // announces. Keep 32-bit words in BE and publish with release/acquire.
    static uint32_t LoadWord(const void* ptr, size_t index) {
      auto* words = const_cast<uint32_t*>(static_cast<const uint32_t*>(ptr));
@@ -12,28 +10,29 @@ index 665602b..7e92e08 100644
 +#else
      return rex::byte_swap(std::atomic_ref<uint32_t>(words[index]).load(std::memory_order_acquire));
 +#endif
-+  }
-+
-+  // The game and decoder own different fields, sometimes in the same big-endian word.
-+  // A live update must not copy back either the other side's cursor or its valid bits.
-+  static constexpr uint32_t kPacketCount = 0xfff, kLoopCount = 0xffu << 12;
-+  static constexpr uint32_t kInput0Valid = 1u << 20, kInput1Valid = 1u << 21;
-+  static constexpr uint32_t kOutputWrite = 31u << 27, kOutputRead = 31;
-+  static constexpr uint32_t kBitOffset = (1u << 26) - 1, kError = 31u << 26;
-+  static constexpr uint32_t kCurrentInput = 1u << 31, kOutputValid = 1u << 31;
-+
-+  static void UpdateWord(void* ptr, size_t index, uint32_t mask, uint32_t bits) {
+   }
+ 
+   // The game and decoder own different fields, sometimes in the same big-endian word.
+@@ -132,16 +137,27 @@
+   static constexpr uint32_t kCurrentInput = 1u << 31, kOutputValid = 1u << 31;
+ 
+   static void UpdateWord(void* ptr, size_t index, uint32_t mask, uint32_t bits) {
+-    auto word = std::atomic_ref<uint32_t>(static_cast<uint32_t*>(ptr)[index]);
 +    auto* word = &static_cast<uint32_t*>(ptr)[index];
-+    const uint32_t value = rex::byte_swap(bits & mask);
-+    if (mask == UINT32_MAX) {
+     const uint32_t value = rex::byte_swap(bits & mask);
+     if (mask == UINT32_MAX) {
+-      word.store(value, std::memory_order_release);
 +#if defined(__ANDROID__)
 +      __atomic_store_n(word, value, __ATOMIC_RELEASE);
 +#else
 +      std::atomic_ref<uint32_t>(*word).store(value, std::memory_order_release);
 +#endif
-+      return;
-+    }
-+    const uint32_t keep = rex::byte_swap(~mask);
+       return;
+     }
+     const uint32_t keep = rex::byte_swap(~mask);
+-    uint32_t seen = word.load(std::memory_order_relaxed);
+-    while (!word.compare_exchange_weak(seen, (seen & keep) | value,
+-                                      std::memory_order_release, std::memory_order_relaxed)) {}
 +#if defined(__ANDROID__)
 +    uint32_t seen = __atomic_load_n(word, __ATOMIC_RELAXED);
 +    while (!__atomic_compare_exchange_weak(word, &seen, (seen & keep) | value,
@@ -47,7 +46,7 @@ index 665602b..7e92e08 100644
    }
  
    explicit XMA_CONTEXT_DATA(const void* ptr) {
-@@ -131,18 +168,29 @@ struct XMA_CONTEXT_DATA {
+@@ -152,18 +168,29 @@
    }
  
    void Store(void* ptr) {
@@ -77,11 +76,3 @@ index 665602b..7e92e08 100644
    }
  
    bool IsInputBufferValid(uint8_t buffer_index) const {
-@@ -264,7 +312,6 @@ class XmaContext {
- 
-   void Decode(XMA_CONTEXT_DATA* data);
-   uint32_t Consume(memory::RingBuffer* output_rb, const XMA_CONTEXT_DATA* data);
--  void UpdateLoopStatus(XMA_CONTEXT_DATA* data);
-   void ClearLocked(XMA_CONTEXT_DATA* data);
-   void ResetDecoderState();
- 
