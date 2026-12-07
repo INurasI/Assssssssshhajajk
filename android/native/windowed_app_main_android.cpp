@@ -42,7 +42,10 @@ int GetAndroidApiLevel() {
 
 namespace {
 
+void SetAndroidContentResolver(ANativeActivity* activity);
+
 void AndroidMain(android_app* app) {
+  SetAndroidContentResolver(app->activity);
   // Minimal argument surface: cvars can be preset through the activity intent
   // extra "cvar" ("name=value name2=value2"), like nxnative's env.txt flow.
   int argc = 1;

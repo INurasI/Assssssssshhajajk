@@ -92,6 +92,7 @@ jobs:
             android/native/android_audio_system.cpp \
             android/native/android_input_driver.cpp \
             android/native/haptics_android.cpp \
+            android/native/android_content_file.cpp \
             src/minininjas_gpu_android.cpp \
             src/minininjas_gpu.cpp \
             src/minininjas_nativo_destinos.cpp \

@@ -135,6 +135,7 @@ if(MINININJAS_TARGET STREQUAL "android")
     ${android_native_dir}/windowed_app_main_android.cpp
     ${android_native_dir}/android_audio_system.cpp
     ${android_native_dir}/android_input_driver.cpp
+    ${android_native_dir}/android_content_file.cpp
     ${android_native_dir}/haptics_android.cpp)
   set_target_properties(minininjas PROPERTIES OUTPUT_NAME "minininjas")
   target_include_directories(minininjas PRIVATE
