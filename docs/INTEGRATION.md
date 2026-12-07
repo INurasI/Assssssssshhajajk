@@ -66,16 +66,31 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 - [ ] Первые кадры через generic Vulkan-эмуляцию; регресс-тесты поведения
       игры (аудио-фиксы XMA, корутины) из docs/porting.md.
 
-## Фаза 3 — Нативный Vulkan ring reader ⏳
+## Фаза 3 — Нативный Vulkan ring reader ⏳ (ядро готово, 2026-12-06)
 
-- [ ] Порт декода PM4 из `src/minininjas_gpu.cpp` (игровая логика MN-NX:
-      ожидания D3D, resolve, регионы→полный кадр, MSAA) на Vulkan-бэкенд по
-      архитектуре NFS `app/src/nfsmw_nativo_*` (3-слотовые кадры,
-      resolve-swap, texture cache с untiling, pipeline cache).
+- [x] **Порт декода PM4 — ядро.** `src/minininjas_gpu.cpp` теперь трёхрежимный:
+      `MINININJAS_DEKO3D` (Switch, как было), `MINININJAS_X360_VULKAN` (Android),
+      headless (тесты). Переносимые интерфейсы SDK `rex/x360` (destinos,
+      peticion, decodificador) включены без guard; вся игровая логика кольца
+      (MMIO, PM4, ожидания D3D, scratch-зеркала) обща. Ring reader собирается
+      во всех трёх режимах (проверено локально zig + в NDK CI).
+- [x] **`src/minininjas_nativo_destinos.{h,cpp}` — `DestinosVulkan`
+      (`rex::x360::DestinosNativos`)** по архитектуре NFS `nfsmw_nativo_*`:
+      resolve-swap (текстура резолва по адресу назначения, Swap смотрит
+      fetch constant 0 → `swap.dword[1]`), регион→полный кадр и 4x-поверхности
+      (`rex/x360/deko/minininjas_full_frame.h`, portable constexpr),
+      окклюзии (kFakeSampleCount), полная статистика C2–C6. Декод регистров —
+      BSD-3 `rex/x360/decodificador.h`.
+- [ ] **GPU-seams (следующий шаг, помечены TODO(phase-3) в коде):**
+      создание/резолв Vulkan-изображений по (base, format, pitch) и untiling
+      текстур (порт из BSD-3 `sdk/src/x360/deko/{destinos,dibujos,texturas}.cpp`
+      на `rex/graphics/vulkan`); blit в `VulkanGuestOutputRefreshContext`
+      через `Presenter::RefreshGuestOutput` (сигнал примитивов); трансляция
+      регистров+шейдеров в Vulkan-draw (pipeline_cache/primitive_processor).
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
-      `shaders/ds_shader_library.*`) + Android-фиксы SPIR-V по мотивам
-      NXNA `tools/spv_android.py`.
+      `shaders/ds_shader_library.*` — подключены, TU собираются) +
+      Android-фиксы SPIR-V по мотивам NXNA `tools/spv_android.py`.
 - [ ] Верификация через observer/trace-методологию NXR (`src/observer.cpp`,
       `src/trace.cpp`).
 - [ ] Патч травы (`minininjas_foliage_spirv.h`) и рефракции воды.
@@ -84,11 +99,15 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 - [ ] Уже включено: guarded helper/direct-call + `local_regs` (MN-NX
       `tools/perf/*`, архитектурно-независимо).
-- [ ] Busy-wait taming (NFS docs), zero-alloc ring-поток, выборочный
-      read-back (64×64 экспозиция), resolve-swap, LTO/PGO под NDK-clang
+- [x] Частично: zero-alloc — резервирование хранилищ в конструкторе
+      `DestinosVulkan` (Phase 4-заметка в коде); frame limiter
+      (`minininjas_frame_limiter.h`) в ring reader; resolve-swap как
+      книпинг (без перекопирования) — база в `DestinosVulkan::Copiar`.
+- [ ] Busy-wait taming (NFS docs), выборочный
+      read-back (64×64 экспозиция), LTO/PGO под NDK-clang
       (аналог GCC-проходов донора).
 - [ ] Замеры по методологии NFS `docs/measuring.md`; тепловые лимиты
-      телефона.
+      телефона (нужен прогон на устройстве).
 
 ## CI (GitHub Actions)
 
@@ -98,11 +117,14 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 - джоба **`checks`**: `sha256sum -c patches/SHA256SUMS`, `bash -n`, `py_compile`,
   `node --check`, чистое применение **всех 15 патчей** к SDK @ `678f3ff2`;
 - джоба **`android-compile`**: `scripts/prepare-sdk.sh --headers-only`, затем
-  NDK-clang++ (`aarch64-linux-android29`, `-std=c++23 -fsyntax-only`) по 11 TU:
+  NDK-clang++ (`aarch64-linux-android29`, `-std=c++23 -fsyntax-only`) по 15 TU:
   7 `android/native/*` + `src/minininjas_gpu_android.cpp`,
-  `src/minininjas_coroutines.cpp`, `src/minininjas_native.cpp`,
-  `src/minininjas_worker_barrier.cpp` (c флагами `MINININJAS_ANDROID=1`,
-  `MINININJAS_DEKO3D=0`); ошибки выгружаются `::error::`-аннотациями,
+  `src/minininjas_gpu.cpp` (режим `MINININJAS_X360_VULKAN`),
+  `src/minininjas_nativo_destinos.cpp`, `src/minininjas_shaders.cpp`,
+  `shaders/ds_shader_library.cpp`, `src/minininjas_coroutines.cpp`,
+  `src/minininjas_native.cpp`, `src/minininjas_worker_barrier.cpp`
+  (флаги `MINININJAS_ANDROID=1`, `MINININJAS_DEKO3D=0`, `MINININJAS_X360_VULKAN=1`);
+  ошибки выгружаются `::error::`-аннотациями,
   полный лог — артефакт `compile-log`.
 - генерируемый `minininjas_pch.h` в CI заменён стабом `tools/ci/minininjas_pch.h`
   (только compile-check; в сборку APK не попадает).
@@ -121,5 +143,5 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
 | Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
-| NDK-компиляция Android-слоя (CI, 11 TU, NDK 27.3) | ✅ run 47692913046 |
+| NDK-компиляция Android-слоя (CI, 15 TU, NDK 27.3) | ✅ run 47738408679 |
 | Устройство | ⏳ |
