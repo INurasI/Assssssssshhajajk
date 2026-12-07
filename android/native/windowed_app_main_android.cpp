@@ -27,6 +27,7 @@ int GetAndroidApiLevel() {
 }  // namespace rex
 
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -66,12 +67,21 @@ void AndroidMain(android_app* app) {
     if (data) {
       static std::string game_root = std::string(data) + "/game";
       setenv("MINININJAS_GAME_ROOT", game_root.c_str(), 1);
+      // First run: create the folder so the user can push game files without
+      // guessing the scoped-storage path (see docs/ANDROID.md).
+      std::error_code ec;
+      std::filesystem::create_directories(game_root, ec);
+      REXLOG_INFO("Android: game files dir {} (push default.xex + game data here)",
+                  game_root);
     }
     if (internal) {
       static std::string save_root = std::string(internal) + "/saves";
       static std::string cache_root = std::string(internal) + "/cache";
       setenv("MINININJAS_SAVE_ROOT", save_root.c_str(), 1);
       setenv("MINININJAS_CACHE_ROOT", cache_root.c_str(), 1);
+      std::error_code ec;
+      std::filesystem::create_directories(save_root, ec);
+      std::filesystem::create_directories(cache_root, ec);
     }
     rex::input::android::HapticsInit(app->activity);
   }
