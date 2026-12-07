@@ -165,6 +165,15 @@ class MotorVulkan final : public rex::graphics::vulkan::VulkanGraphicsSystem {
       command_processor_.reset();
       return false;
     }
+    // Persistent shader cache: the engine translates Xenos shaders to SPIR-V
+    // at runtime; the cache keeps the translation between runs (the "offline"
+    // shader step of the plan, in the engine's own form). Android sets
+    // MINININJAS_CACHE_ROOT (<internalDataPath>/cache).
+    std::filesystem::path cache_root = rex::filesystem::GetExecutableFolder() / "minininjas_shader_cache";
+    if (const char* cache_env = std::getenv("MINININJAS_CACHE_ROOT"); cache_env && *cache_env) {
+      cache_root = cache_env;
+    }
+    command_processor_->InitializeShaderStorage(cache_root, 0x534307E4 /* Mini Ninjas */, false /* blocking */);
     REXLOG_INFO("[gpu] Vulkan command processor ready (SDK generic pipeline)");
     return true;
   }
