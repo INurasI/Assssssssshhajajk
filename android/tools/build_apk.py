@@ -83,14 +83,14 @@ def main() -> None:
     zipalign = bt / "zipalign"
     apksigner = bt / "apksigner"
 
-    work = args.out.parent / (args.out.name + ".work")
+    work = (args.out.parent / (args.out.name + ".work")).resolve()
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
     # 1. Link the manifest into a base APK. The icon comes from the system
     # (@android:drawable), so no resource table is needed.
-    unsigned = work / "base.apk"
+    unsigned = (work / "base.apk").resolve()
     android_jars = (args.sdk or pathlib.Path(os.environ.get("ANDROID_HOME", "."))) / "platforms"
     android_jar = None
     if android_jars.is_dir():
