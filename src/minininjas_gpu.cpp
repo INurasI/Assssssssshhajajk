@@ -1227,6 +1227,12 @@ std::unique_ptr<rex::system::IGraphicsSystem> CreateGraphicsSystem() {
 
 }  // namespace minininjas::gpu
 
+// Defined by the title layer: the ring reader's GPU-sync counter
+// (declared extern in rex/x360/peticion.h).
+namespace rex::x360 {
+std::atomic<uint32_t> g_sincronizaciones_anillo{0};
+}  // namespace rex::x360
+
 #if MINININJAS_X360_VULKAN
 REXCVAR_DEFINE_BOOL(minininjas_gpu_verify, false, "MiniNinjas",
     "Compare the reader's register mirror with the engine's register file after draws (NXR observer methodology)");
