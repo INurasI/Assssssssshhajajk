@@ -140,6 +140,11 @@ jobs:
             NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
           fi
           echo "NDK: $NDK"
+          for d in sdk/thirdparty/*/; do
+            if [ -z "$(ls -A "$d" 2>/dev/null)" ]; then
+              echo "::error::empty thirdparty dir after prepare: $d"
+            fi
+          done
           status=0
           {
             echo "== cmake configure"
@@ -155,7 +160,7 @@ jobs:
             cmake --build build/link
           } > link.log 2>&1 || status=1
           # Логи Actions из песочницы недоступны: ошибки — через аннотации.
-          grep -m 25 -E "CMake Error|error:|undefined reference|undefined symbol|Error " link.log | while IFS= read -r line; do
+          grep -m 25 -E -A3 "CMake Error|error:|undefined reference|undefined symbol" link.log | while IFS= read -r line; do
             echo "::error::$line"
           done
           tail -25 link.log
