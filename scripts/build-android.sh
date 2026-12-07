@@ -34,5 +34,5 @@ cmake -G Ninja -S . -B "$BUILD_DIR" \
   -DCMAKE_BUILD_TYPE=Release \
   -DMINININJAS_TARGET=android \
   -DREXGLUE_ENABLE_TRACY=OFF
-ninja -C "$BUILD_DIR" minininjas_android
+ninja -C "$BUILD_DIR" minininjas
 echo "Built: $BUILD_DIR/libminininjas.so — package with android/tools/build_apk.py"

@@ -1,0 +1,39 @@
+#!/bin/sh
+# zig c++ driver shim with the sandbox-built libc++/libc++abi/libunwind.
+HERE=$(cd "$(dirname "$0")" && pwd)
+SYSROOT="$HERE/../sysroot"
+ZIGLIB=/usr/local/lib/python3.11/dist-packages/ziglang/lib
+COMPAT="$HERE/../../../../../../compat.h"
+LIBDIR="$SYSROOT/usr/lib/aarch64-linux-android/29"
+linking=1
+skip=0
+undef_next=0
+n=$#
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  if [ "$undef_next" = 1 ]; then undef_next=0; set -- "$@" "-Wl,-u,$a"; continue; fi
+  case "$a" in
+    --target=*|-march=*|-mcpu=*) continue ;;
+    -u) undef_next=1; continue ;;
+    -target) skip=1; continue ;;
+    -pie|-fPIE|-fpie) continue ;;
+    -c|-E|-S|-fsyntax-only) linking=0 ;;
+  esac
+  set -- "$@" "$a"
+done
+while [ "$n" -gt 0 ]; do shift; n=$((n-1)); done
+extra=""
+tail_libs=""
+if [ "$linking" = 1 ]; then
+  case " $* " in
+    *" -shared "*|*" -r "*) ;;
+    *) extra="-shared" ;;
+  esac
+  tail_libs="-lcxx -lcxxabi $LIBDIR/libunwind.a -llog"
+fi
+exec python3 -m ziglang c++ -target aarch64-linux-android --sysroot="$SYSROOT" \
+  -nostdlib -nostdlib++ -fPIC $extra \
+  -isystem "$SYSROOT/usr/include" -isystem "$SYSROOT/usr/include/aarch64-linux-android" \
+  -I "$ZIGLIB/libcxx/include" -include "$COMPAT" \
+  -L/usr/lib/aarch64-linux-android/29 \
+  "$@" $tail_libs

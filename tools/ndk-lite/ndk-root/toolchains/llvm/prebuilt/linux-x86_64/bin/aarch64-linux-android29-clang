@@ -1,0 +1,37 @@
+#!/bin/sh
+# zig cc driver shim: aarch64-linux-android (sandbox NDK-lite, no real NDK here).
+# - no crt for the bare target: link "executables" as shared objects so CMake
+#   feature checks still link (every real artifact here is a .so anyway)
+# - drop CMake's --target=/-target and -march= args: zig only understands the
+#   baked -target aarch64-linux-android.
+HERE=$(cd "$(dirname "$0")" && pwd)
+SYSROOT="$HERE/../sysroot"
+linking=1
+skip=0
+undef_next=0
+n=$#
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  if [ "$undef_next" = 1 ]; then undef_next=0; set -- "$@" "-Wl,-u,$a"; continue; fi
+  case "$a" in
+    --target=*|-march=*|-mcpu=*) continue ;;
+    -u) undef_next=1; continue ;;
+    -target) skip=1; continue ;;
+    -pie|-fPIE|-fpie) continue ;;
+    -c|-E|-S|-fsyntax-only) linking=0 ;;
+  esac
+  set -- "$@" "$a"
+done
+while [ "$n" -gt 0 ]; do shift; n=$((n-1)); done
+extra=""
+if [ "$linking" = 1 ]; then
+  case " $* " in
+    *" -shared "*|*" -r "*) ;;
+    *) extra="-shared" ;;
+  esac
+fi
+exec python3 -m ziglang cc -target aarch64-linux-android --sysroot="$SYSROOT" \
+  -nostdlib -fPIC $extra \
+  -isystem "$SYSROOT/usr/include" -isystem "$SYSROOT/usr/include/aarch64-linux-android" \
+  -L/usr/lib/aarch64-linux-android/29 \
+  "$@"
