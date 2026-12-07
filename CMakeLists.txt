@@ -143,7 +143,8 @@ if(MINININJAS_TARGET STREQUAL "android")
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     "${CMAKE_CURRENT_SOURCE_DIR}/android/native"
     "${REXSDK_DIR}/thirdparty/xxHash"
-    "${REXSDK_DIR}/thirdparty/renderdoc")
+    "${REXSDK_DIR}/thirdparty/renderdoc"
+    "${REXSDK_DIR}/thirdparty/glslang")
   target_compile_definitions(minininjas PRIVATE MINININJAS_DEKO3D=0 MINININJAS_ANDROID=1 MINININJAS_X360_VULKAN=1)
   # Phase-4: link-time optimization (NFS donor's GCC LTO analogue, NDK clang).
   option(MINININJAS_LTO "Build the game library with LTO (Phase-4 optimization)" OFF)
