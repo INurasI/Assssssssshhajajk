@@ -40,9 +40,9 @@ int GetAndroidApiLevel() {
 #include "android_app_context.h"
 #include "haptics_android.h"
 
-namespace {
-
 void SetAndroidContentResolver(ANativeActivity* activity);
+
+namespace {
 
 void AndroidMain(android_app* app) {
   SetAndroidContentResolver(app->activity);
