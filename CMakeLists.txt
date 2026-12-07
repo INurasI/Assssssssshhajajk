@@ -136,7 +136,10 @@ if(MINININJAS_TARGET STREQUAL "android")
     "${REXSDK_DIR}/thirdparty/xxHash"
     "${REXSDK_DIR}/thirdparty/renderdoc")
   target_compile_definitions(minininjas PRIVATE MINININJAS_DEKO3D=0 MINININJAS_ANDROID=1 MINININJAS_X360_VULKAN=1)
-  target_link_libraries(minininjas PRIVATE minininjas_recomp rex::runtime)
+  # rex::runtime alone has no graphics stack: the hybrid engine needs the SDK
+  # Xenos/Vulkan targets (rexgpu-xenos) and the UI layer (provider/presenter).
+  target_link_libraries(minininjas PRIVATE minininjas_recomp rex::runtime
+    rex::core rex::filesystem rex::ui rex::input rex::audio rex::gpu-xenos)
   if(COMMAND rexglue_configure_target)
     rexglue_configure_target(minininjas)
   endif()
@@ -167,7 +170,8 @@ else()
   target_include_directories(mini-ninjas PRIVATE "${MINININJAS_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders" "${REXSDK_DIR}/thirdparty/xxHash")
   target_compile_definitions(mini-ninjas PRIVATE MINININJAS_DEKO3D=1 MINININJAS_NATIVE_MSAA=1 MINININJAS_FULL_FRAME=1)
-  target_link_libraries(mini-ninjas PRIVATE minininjas_recomp rex::runtime)
+  target_link_libraries(mini-ninjas PRIVATE minininjas_recomp rex::runtime
+    rex::core rex::filesystem rex::ui rex::input rex::audio rex::gpu-xenos)
   if(COMMAND rexglue_configure_target)
     rexglue_configure_target(mini-ninjas)
   endif()

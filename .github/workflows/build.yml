@@ -27,6 +27,7 @@ jobs:
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           python3 -m py_compile android/tools/build_apk.py tools/*.py
+          python3 tools/check_cmake_targets.py
           shopt -s nullglob
           for f in tools/perf/*.cjs tools/*.cjs tools/*.py; do
             case "$f" in
