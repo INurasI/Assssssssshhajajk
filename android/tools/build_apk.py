@@ -91,7 +91,7 @@ def main() -> None:
     # 1. Link the manifest into a base APK. The icon comes from the system
     # (@android:drawable), so no resource table is needed.
     unsigned = work / "base.apk"
-    android_jars = sorted((args.sdk or pathlib.Path(os.environ.get("ANDROID_HOME", "."))) / "platforms")
+    android_jars = (args.sdk or pathlib.Path(os.environ.get("ANDROID_HOME", "."))) / "platforms"
     android_jar = None
     if android_jars.is_dir():
         candidates = sorted(android_jars.glob("android-*/android.jar"))
