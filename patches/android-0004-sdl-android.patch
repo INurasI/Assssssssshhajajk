@@ -1,3 +1,19 @@
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 71d6931..f9fe6db 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -161,8 +161,9 @@ if(REXGLUE_USE_VULKAN)
+     )
+ endif()
+ 
+-# Platform-specific dependencies
+-if(UNIX AND NOT APPLE)
++# Platform-specific dependencies (desktop Linux: X11/Wayland dev packages;
++# Android builds against the NativeActivity layer instead)
++if(UNIX AND NOT APPLE AND NOT ANDROID)
+     find_package(PkgConfig REQUIRED)
+     pkg_check_modules(X11_XCB REQUIRED x11-xcb)
+     # Required, not optional: vulkan/api.h pulls in <wayland-client.h> on every
 diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
 index 352b5ec..1086356 100644
 --- a/thirdparty/CMakeLists.txt
