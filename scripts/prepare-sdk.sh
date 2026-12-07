@@ -33,7 +33,8 @@ if [ "${1:-}" = "--headers-only" ]; then
   git -C sdk submodule update --init --depth 1 --jobs "${JOBS:-4}" \
     thirdparty/simde thirdparty/xxHash thirdparty/spdlog thirdparty/fmt \
     thirdparty/tomlplusplus thirdparty/utfcpp thirdparty/o1heap thirdparty/inja \
-    thirdparty/vulkan-headers thirdparty/vulkan-memory-allocator thirdparty/spirv-headers
+    thirdparty/vulkan-headers thirdparty/vulkan-memory-allocator thirdparty/spirv-headers \
+    thirdparty/glslang
   echo 'Pinned SDK and header submodules ready (headers-only).'
   exit 0
 fi

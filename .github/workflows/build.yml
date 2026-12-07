@@ -73,6 +73,7 @@ jobs:
             -I sdk/thirdparty/vulkan-memory-allocator/include
             -I sdk/thirdparty/spirv-headers/include -I sdk/thirdparty/utfcpp/source
             -I sdk/thirdparty/o1heap -I sdk/thirdparty/inja/single_include
+            -I sdk/thirdparty/glslang
             -I sdk/thirdparty/renderdoc -I shaders
             -I android/native -I src -I tools/ci
             -I "$GLUE"

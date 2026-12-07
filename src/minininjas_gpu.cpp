@@ -85,6 +85,8 @@
 #include <rex/x360/deko/destinos.h>
 #endif
 #if MINININJAS_X360_VULKAN
+#include <rex/graphics/vulkan/command_processor.h>
+#include <rex/graphics/vulkan/graphics_system.h>
 #include <rex/ui/vulkan/provider.h>
 
 #include "minininjas_nativo_destinos.h"
@@ -134,6 +136,43 @@ namespace {
 namespace xenos = rex::graphics::xenos;
 using rex::X_STATUS;  // X_STATUS_SUCCESS and X_STATUS_UNSUCCESSFUL need it too
 using Clock = std::chrono::steady_clock;
+
+#if MINININJAS_X360_VULKAN
+// The render engine: the SDK's tested Vulkan Xenos command processor
+// (BSD-3, nx-mod/rexglue-sdk-nx, the generic pipeline of Phase 2), driven by
+// this ring reader's packets. The reader keeps the game logic (MMIO, the D3D
+// waits, scratch mirrors, progress); the engine draws, resolves and presents.
+class MotorVulkan final : public rex::graphics::vulkan::VulkanGraphicsSystem {
+ public:
+  // Creates and initializes the command processor once the provider (from
+  // SetupPresentation) and the guest kernel exist. Presentation may arrive
+  // after the guest GPU: the headless provider is never built first (the base
+  // class forbids the reversed order), so creation just waits for the window.
+  bool Listo(rex::runtime::FunctionDispatcher* dispatcher, rex::system::KernelState* kernel_state) {
+    std::lock_guard<std::mutex> guard(listo_mutex_);
+    if (command_processor_) {
+      return true;
+    }
+    if (!provider_ || !dispatcher || !kernel_state) {
+      return false;
+    }
+    function_dispatcher_ = dispatcher;
+    kernel_state_ = kernel_state;
+    memory_ = dispatcher->memory();
+    command_processor_ = std::make_unique<rex::graphics::vulkan::VulkanCommandProcessor>(this, kernel_state);
+    if (!command_processor_ || !command_processor_->Initialize()) {
+      REXLOG_ERROR("[gpu] Vulkan command processor initialization failed");
+      command_processor_.reset();
+      return false;
+    }
+    REXLOG_INFO("[gpu] Vulkan command processor ready (SDK generic pipeline)");
+    return true;
+  }
+
+ private:
+  std::mutex listo_mutex_;  // Listo may be reached from CPU, UI and ring threads
+};
+#endif
 
 constexpr uint32_t kMmioBase = 0x7FC80000;
 constexpr uint32_t kMmioMask = 0xFFFF0000;
@@ -188,19 +227,15 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   ~RingGraphicsSystem() override { Shutdown(); }
 
   X_STATUS SetupPresentation(rex::ui::WindowedAppContext* app_context) override {
-#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
+#if MINININJAS_DEKO3D
     if (presenter_) {
       return X_STATUS_SUCCESS;
     }
     app_context_ = app_context;
     if (!provider_) {
-#if MINININJAS_DEKO3D
       provider_ = rex::deko3d::ProveedorDeko3d::Crear();  // a deko3d failure ends the process, logged
-#else
-      provider_ = rex::ui::vulkan::VulkanProvider::Create(false /* gpu emulation */, true /* presentation */);
-#endif
       if (!provider_) {
-        REXLOG_ERROR("[gpu] could not create the graphics device");
+        REXLOG_ERROR("[gpu] could not create the deko3d device");
         return X_STATUS_UNSUCCESSFUL;
       }
     }
@@ -211,8 +246,25 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       create();
     }
     if (!presenter_) {
-      REXLOG_ERROR("[gpu] could not create the presenter");
+      REXLOG_ERROR("[gpu] could not create the deko3d presenter");
       return X_STATUS_UNSUCCESSFUL;
+    }
+#elif MINININJAS_X360_VULKAN
+    app_context_ = app_context;
+    if (!motor_) {
+      motor_ = std::make_unique<MotorVulkan>();
+    }
+    // The engine's base creates the presentation provider and the presenter
+    // (on the UI thread); the command processor is created once the guest
+    // kernel exists (MotorVulkan::Listo).
+    if (!motor_->has_presentation()) {
+      if (motor_->SetupPresentation(app_context) != X_STATUS_SUCCESS) {
+        REXLOG_ERROR("[gpu] could not create the Vulkan render engine");
+        return X_STATUS_UNSUCCESSFUL;
+      }
+    }
+    if (dispatcher_ && kernel_state_) {
+      motor_->Listo(dispatcher_, kernel_state_);
     }
 #else
     (void)app_context;
@@ -288,6 +340,13 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     if (shader_dir.empty()) shader_dir = "/switch/mini-ninjas";
     minininjas::shaders::Global().Cargar(shader_dir / "minininjas_shaders.dslib");
 #endif
+#if MINININJAS_X360_VULKAN
+    // The render engine (the SDK Vulkan command processor) once the guest
+    // kernel exists; without a window yet it waits for SetupPresentation.
+    if (motor_) {
+      motor_->Listo(dispatcher_, kernel_state_);
+    }
+#endif
     vblank_thread_ = rex::system::object_ref<rex::system::XHostThread>(new rex::system::XHostThread(
         kernel_state_, 128 * 1024, 0, [this]() { return VblankLoop(); }));
     vblank_thread_->set_name("GPU vblank");
@@ -299,9 +358,15 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     return X_STATUS_SUCCESS;
   }
 
+#if MINININJAS_X360_VULKAN
+  bool has_presentation() const override { return motor_ && motor_->has_presentation(); }
+  rex::ui::GraphicsProvider* provider() const override { return motor_ ? motor_->provider() : nullptr; }
+  rex::ui::Presenter* presenter() const override { return motor_ ? motor_->presenter() : nullptr; }
+#else
   bool has_presentation() const override { return presenter_ != nullptr; }
   rex::ui::GraphicsProvider* provider() const override { return provider_.get(); }
   rex::ui::Presenter* presenter() const override { return presenter_.get(); }
+#endif
 
   void SetInterruptCallback(uint32_t callback, uint32_t user_data) override {
     callback_data_.store(user_data, std::memory_order_release);
@@ -476,9 +541,15 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 
   // --- Threads ----------------------------------------------------------------
 
-  // Creates the deko renderer backend on first use (on the ring thread, as the device allows). The game plugs in no
+  // Creates the renderer backend on first use (on the ring thread, as the device allows). The game plugs in no
   // effects, so it uses the default hooks.
   bool EnsureRenderer() {
+#if MINININJAS_X360_VULKAN
+    // Rendering goes through the packets forwarded to MotorVulkan's command
+    // processor; "ready" means the engine exists (the window may still be
+    // absent: the engine picks the presenter up once it arrives).
+    return motor_ && motor_->Listo(dispatcher_, kernel_state_);
+#else
     if (destinos_) {
       return true;
     }
@@ -488,12 +559,11 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 #if MINININJAS_DEKO3D
     destinos_ = rex::x360::CrearDestinosDeko3d(
         static_cast<rex::deko3d::ProveedorDeko3d*>(provider_.get()), memory_);
-#elif MINININJAS_X360_VULKAN
-    destinos_ = minininjas::gpu::CrearDestinosVulkan(provider_.get(), memory_);
+    return destinos_ != nullptr;
 #else
     return false;  // headless: the ring keeps running without rendering
 #endif
-    return destinos_ != nullptr;
+#endif
   }
 
   // Runs the game's interrupt callback on the calling thread (one of ours, an XHostThread).
@@ -568,7 +638,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       reader.mask = words - 1;
       reader.pos = read;
       reader.end = written;
-      hotpath::DrainPrimary(reader, step, [this](Reader& r) { return Packet(r, 0); },
+      hotpath::DrainPrimary(reader, step, [this](Reader& r) { return Packet(r, 0, ring_base_); },
                             [this, generation](uint32_t pos) { return PublishReadPointer(generation, pos); });
       read = reader.pos;
     }
@@ -592,7 +662,8 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   // --- PM4 packets ------------------------------------------------------------
 
   // Consumes a whole packet, or leaves the position untouched if it is not complete yet.
-  bool Packet(Reader& reader, int depth) {
+  bool Packet(Reader& reader, int depth, uint32_t base_guest) {
+    const uint32_t inicio = reader.pos;
     const uint32_t packet = reader.Peek();
     uint32_t count = 0;
     switch (packet >> 30) {
@@ -610,6 +681,31 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     if (!packet) {
       return true;
     }
+#if MINININJAS_X360_VULKAN
+    // Forward the packet to the engine (the SDK Vulkan command processor):
+    // it draws, loads shaders, resolves and presents. The reader keeps the
+    // game logic: WAIT_REG_MEM (its short waits and the read-pointer
+    // publication), EVENT_WRITE_ZPD (its fake counts) and INTERRUPT (its
+    // guest interrupt dispatch) stay local. Type-2 is a nop.
+    const uint32_t tipo = packet >> 30;
+    const uint32_t opcode = (packet >> 8) & 0x7F;
+    const bool adelantable =
+        (tipo == 0) || (tipo == 1) ||
+        (tipo == 3 && opcode != xenos::PM4_WAIT_REG_MEM &&
+         opcode != xenos::PM4_EVENT_WRITE_ZPD && opcode != xenos::PM4_INTERRUPT);
+    if (adelantable && motor_ && motor_->command_processor()) {
+      const uint32_t off = reader.mask ? (inicio & reader.mask) : inicio;
+      // The engine's reader is linear: as Xenia's ExecutePrimaryBuffer, it
+      // assumes packets never straddle the ring wrap. Rarely one does: the
+      // reader decodes it locally and the engine skips it.
+      const bool lineal = !reader.mask || (off + count + 1 <= reader.mask + 1);
+      if (lineal) {
+        motor_->command_processor()->ExecutePacket(base_guest + off * sizeof(uint32_t), count + 1);
+      } else {
+        REXLOG_WARN("[gpu] packet straddles the ring wrap; the engine skips it");
+      }
+    }
+#endif
     switch (packet >> 30) {
       case 0: {
         const uint32_t index = packet & 0x7FFF;
@@ -665,10 +761,14 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         minininjas::pgo::OnFrame();
 #endif
         counter_.fetch_add(1, std::memory_order_relaxed);
+#if !MINININJAS_X360_VULKAN
         if (EnsureRenderer()) {
           // VdSwap describes the frontbuffer in fetch constant 0; an empty TexturaSwap finds nothing (black).
           destinos_->Presentar(presenter_.get(), rex::x360::LeerTexturaSwap(registers_.data()), 1280, 720);
         }
+#endif
+        // X360_VULKAN: the forwarded XE_SWAP packet makes the engine's
+        // IssueSwap present through the presenter (SDK generic pipeline).
         break;
       case xenos::PM4_INDIRECT_BUFFER:
       case xenos::PM4_INDIRECT_BUFFER_PFD: {
@@ -679,7 +779,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
           Reader indirect;
           indirect.base = memory_->TranslatePhysical(address);
           indirect.end = length;
-          while (indirect.Pending() && Packet(indirect, depth + 1)) {
+          while (indirect.Pending() && Packet(indirect, depth + 1, address)) {
           }
         }
         break;
@@ -909,6 +1009,9 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
           WriteRegister(rex::graphics::XE_GPU_REG_VGT_DMA_BASE, data.Read());
           WriteRegister(rex::graphics::XE_GPU_REG_VGT_DMA_SIZE, data.Read());
         }
+#if MINININJAS_X360_VULKAN
+        break;  // the forwarded packet draws or resolves via the engine
+#else
         if (!EnsureRenderer()) break;
         // A copy-mode draw is a resolve and/or a clear.
         if (rex::x360::EsCopia(registers_.data())) {
@@ -916,6 +1019,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
           break;
         }
         Draw();
+#endif
 #else
         (void)data;
 #endif
@@ -1028,6 +1132,9 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   std::unique_ptr<rex::ui::GraphicsProvider> provider_;
   std::unique_ptr<rex::ui::Presenter> presenter_;
   std::unique_ptr<rex::x360::DestinosNativos> destinos_;  // the universal deko renderer backend
+#if MINININJAS_X360_VULKAN
+  std::unique_ptr<MotorVulkan> motor_;  // the SDK Vulkan render engine (forwarded packets)
+#endif
   rex::runtime::FunctionDispatcher* dispatcher_ = nullptr;
   rex::system::KernelState* kernel_state_ = nullptr;
   rex::memory::Memory* memory_ = nullptr;
