@@ -15,6 +15,17 @@
  *              upstream notices (BSD-3-Clause / MIT).
  */
 
+#include <rex/main_android.h>
+
+#include <android/api-level.h>
+
+namespace rex {
+int GetAndroidApiLevel() {
+  static const int level = android_get_device_api_level();
+  return level;
+}
+}  // namespace rex
+
 #include <cstdlib>
 #include <memory>
 #include <string>
