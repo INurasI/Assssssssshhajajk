@@ -115,6 +115,10 @@ if(MINININJAS_TARGET STREQUAL "android")
     "${local_reg_source}"
     "${local_reg_dispatch}"
     src/minininjas_gpu_android.cpp
+    src/minininjas_gpu.cpp
+    src/minininjas_nativo_destinos.cpp
+    src/minininjas_shaders.cpp
+    shaders/ds_shader_library.cpp
     ${android_native_dir}/android_app_context.cpp
     ${android_native_dir}/android_surface.cpp
     ${android_native_dir}/android_window.cpp
@@ -126,9 +130,11 @@ if(MINININJAS_TARGET STREQUAL "android")
   target_include_directories(minininjas PRIVATE
     "${MINININJAS_GENERATED_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     "${CMAKE_CURRENT_SOURCE_DIR}/android/native"
-    "${REXSDK_DIR}/thirdparty/xxHash")
-  target_compile_definitions(minininjas PRIVATE MINININJAS_DEKO3D=0 MINININJAS_ANDROID=1)
+    "${REXSDK_DIR}/thirdparty/xxHash"
+    "${REXSDK_DIR}/thirdparty/renderdoc")
+  target_compile_definitions(minininjas PRIVATE MINININJAS_DEKO3D=0 MINININJAS_ANDROID=1 MINININJAS_X360_VULKAN=1)
   target_link_libraries(minininjas PRIVATE minininjas_recomp rex::runtime)
   if(COMMAND rexglue_configure_target)
     rexglue_configure_target(minininjas)

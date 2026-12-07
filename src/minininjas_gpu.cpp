@@ -59,8 +59,14 @@
 #include <rex/ui/graphics_provider.h>
 #include <rex/ui/presenter.h>
 #include <rex/ui/windowed_app_context.h>
+#include <rex/x360/decodificador.h>
+#include <rex/x360/destinos.h>
+#include <rex/x360/peticion.h>
 
-#if MINININJAS_DEKO3D
+// Backend selection: deko3d (Switch), the x360 Vulkan backend (Android, Phase 3
+// of docs/INTEGRATION.md) or headless (tests). The ring reader game logic is
+// shared: MMIO, PM4 decode, D3D waits, scratch mirrors.
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
 #include <unordered_map>
 #include <unordered_set>
 #include <set>
@@ -71,13 +77,18 @@
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
-#include <rex/ui/deko3d/presentador.h>
-#include <rex/x360/decodificador.h>
-#include <rex/x360/deko/destinos.h>
-#include <rex/x360/destinos.h>
-#include <rex/x360/peticion.h>
 
 #include "minininjas_shaders.h"
+
+#if MINININJAS_DEKO3D
+#include <rex/ui/deko3d/presentador.h>
+#include <rex/x360/deko/destinos.h>
+#endif
+#if MINININJAS_X360_VULKAN
+#include <rex/ui/vulkan/provider.h>
+
+#include "minininjas_nativo_destinos.h"
+#endif
 
 // xxHash reads with memcpy under GCC's strict aliasing (see shaders/ds_shader_library.cpp).
 #undef XXH_FORCE_MEMORY_ACCESS
@@ -177,15 +188,19 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   ~RingGraphicsSystem() override { Shutdown(); }
 
   X_STATUS SetupPresentation(rex::ui::WindowedAppContext* app_context) override {
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
     if (presenter_) {
       return X_STATUS_SUCCESS;
     }
     app_context_ = app_context;
     if (!provider_) {
+#if MINININJAS_DEKO3D
       provider_ = rex::deko3d::ProveedorDeko3d::Crear();  // a deko3d failure ends the process, logged
+#else
+      provider_ = rex::ui::vulkan::VulkanProvider::Create(false /* gpu emulation */, true /* presentation */);
+#endif
       if (!provider_) {
-        REXLOG_ERROR("[gpu] could not create the deko3d device");
+        REXLOG_ERROR("[gpu] could not create the graphics device");
         return X_STATUS_UNSUCCESSFUL;
       }
     }
@@ -196,7 +211,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       create();
     }
     if (!presenter_) {
-      REXLOG_ERROR("[gpu] could not create the deko3d presenter");
+      REXLOG_ERROR("[gpu] could not create the presenter");
       return X_STATUS_UNSUCCESSFUL;
     }
 #else
@@ -221,7 +236,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     if (active_.exchange(true)) {
       return X_STATUS_SUCCESS;
     }
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
     if (!frame_limiter_.Start(REXCVAR_GET(minininjas_fps_limit))) {
       REXLOG_WARN("[gpu] minininjas_fps_limit must be 0-240; frame limit disabled");
     }
@@ -401,7 +416,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 
   // Register writes from the ring, with the side effects the game relies on.
   void WriteRegister(uint32_t index, uint32_t value) {
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
     hotpath::WriteRegister(registers_.data(), kRegisterCount, index, value,
                            {generacion_constantes_vs_, generacion_constantes_ps_, generacion_fetch_, generacion_encuadre_},
                            [&](uint32_t scratch_index, uint32_t scratch_value) {
@@ -440,7 +455,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   // when this counter moves; without it every translucent batch after the first was drawn with the first one's
   // vertices: the huge triangles across the screen.
   static void GuestSeesGpuProgress() {
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
     rex::x360::g_sincronizaciones_anillo.fetch_add(1, std::memory_order_relaxed);
 #endif
   }
@@ -470,8 +485,14 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     if (!provider_ || !presenter_) {
       return false;
     }
+#if MINININJAS_DEKO3D
     destinos_ = rex::x360::CrearDestinosDeko3d(
         static_cast<rex::deko3d::ProveedorDeko3d*>(provider_.get()), memory_);
+#elif MINININJAS_X360_VULKAN
+    destinos_ = minininjas::gpu::CrearDestinosVulkan(provider_.get(), memory_);
+#else
+    return false;  // headless: the ring keeps running without rendering
+#endif
     return destinos_ != nullptr;
   }
 
@@ -555,7 +576,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   }
 
   bool PublishReadPointer(uint32_t generation, uint32_t read) {
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
     if (destinos_) destinos_->EsperarSubidas();
 #endif
     std::lock_guard lock(ring_mutex_);
@@ -593,7 +614,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       case 0: {
         const uint32_t index = packet & 0x7FFF;
         const bool one_register = (packet >> 15) & 0x1;
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
         if (!one_register && hotpath::WriteDense(registers_.data(), index, count,
               {generacion_constantes_vs_, generacion_constantes_ps_, generacion_fetch_, generacion_encuadre_},
               [&](uint32_t) { return data.Read(); })) break;
@@ -782,7 +803,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         const uint32_t base = ConstantBase(type_index);
         if (base != UINT32_MAX) {
           const uint32_t index = base + (type_index & 0x7FF);
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
           if (hotpath::WriteDense(registers_.data(), index, count - 1,
                 {generacion_constantes_vs_, generacion_constantes_ps_, generacion_fetch_, generacion_encuadre_},
                 [&](uint32_t) { return data.Read(); })) break;
@@ -798,7 +819,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         // First word: the register index; the rest is written consecutively.
         if (count < 1) break;
         const uint32_t index = data.Read() & 0xFFFF;
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
         if (hotpath::WriteDense(registers_.data(), index, count - 1,
               {generacion_constantes_vs_, generacion_constantes_ps_, generacion_fetch_, generacion_encuadre_},
               [&](uint32_t) { return data.Read(); })) break;
@@ -818,7 +839,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
         if (base != UINT32_MAX) {
           const uint8_t* source = memory_->TranslatePhysical(address);
           const uint32_t index = base + (type_index & 0x7FF);
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
           if (hotpath::WriteDense(registers_.data(), index, n,
                 {generacion_constantes_vs_, generacion_constantes_ps_, generacion_fetch_, generacion_encuadre_},
                 [&](uint32_t i) { return rex::memory::load_and_swap<uint32_t>(source + size_t(i) * 4); })) break;
@@ -874,7 +895,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       }
       case xenos::PM4_DRAW_INDX:
       case xenos::PM4_DRAW_INDX_2: {
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
         // DRAW_INDX starts with the visibility query word. Then the initiator and, for indices in memory (DMA),
         // their base and size, kept in their registers as the SDK's command processor does: the renderer reads
         // everything from the register mirror.
@@ -900,7 +921,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 #endif
         break;
       }
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
       case xenos::PM4_IM_LOAD: {
         // Microcode in GPU memory; the type (0 VS, 1 PS) in the two low bits of the address.
         if (count < 2) break;
@@ -940,7 +961,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
     }
   }
 
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
   // An IM_LOAD / IM_LOAD_IMMEDIATE of type 0 (VS) or 1 (PS), its microcode in microcode_ (host order).
   void ShaderLoaded(uint32_t type, uint32_t physical) {
     uint64_t hash = 0;
@@ -1031,7 +1052,7 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
   rex::system::object_ref<rex::system::XHostThread> vblank_thread_;
 
   // Only the ring thread touches these.
-#if MINININJAS_DEKO3D
+#if MINININJAS_DEKO3D || MINININJAS_X360_VULKAN
   std::vector<uint32_t> microcode_;     // the last IM_LOAD, host byte order
   std::vector<uint32_t> vs_microcode_;  // the last VS load, as D3D patched it
   const rex::x360::EntradaShader* vs_ = nullptr;

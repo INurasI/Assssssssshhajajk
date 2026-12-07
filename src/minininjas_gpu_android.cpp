@@ -20,10 +20,16 @@
 
 namespace minininjas::gpu {
 
+// With MINININJAS_X360_VULKAN the ring reader (src/minininjas_gpu.cpp, shared
+// with the Switch build) provides CreateGraphicsSystem and drives draws
+// through CrearDestinosVulkan (src/minininjas_nativo_destinos.cpp). This
+// generic SDK command processor remains the Phase 2 fallback.
+#if !MINININJAS_X360_VULKAN
 std::unique_ptr<rex::system::IGraphicsSystem> CreateGraphicsSystem() {
   auto system = std::make_unique<rex::graphics::vulkan::VulkanGraphicsSystem>();
   REXLOG_INFO("[gpu] Android: Vulkan Xenos command processor (generic path)");
   return system;
 }
+#endif
 
 }  // namespace minininjas::gpu
