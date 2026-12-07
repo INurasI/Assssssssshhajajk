@@ -113,12 +113,17 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       `rex::core/filesystem/ui/input/audio/gpu-xenos` (одного `rex::runtime`
       для Vulkan-движка недостаточно); `tools/check_cmake_targets.py`
       валидирует rex::*-цели в CI.
-- [ ] **Осталось (GPU):** контент-resolve и draw-translation идут
-      generic-конвейером (SDK `render_target_cache`/`pipeline_cache`); из
-      nfsmw-оптимизаций (cvar `nfsmw_*`) активна их generic-часть; deko-специфика
-      остаётся справочной. Верификация observer/trace (NXR) и патчи
-      травы/воды — следующие шаги (для гибридного пути шейдеры травы/воды
-      рендерятся штатной трансляцией движка; патчи dslib-пути — для deko).
+- [x] **Верификация observer/trace по методологии NXR (`59e2e1c`):**
+      cvar `mininicjas_gpu_verify` — после каждого DRAW_INDX сверяются окна
+      констант (VS/PS float + fetch) зеркала ридера и register file движка
+      (доказательство полноты форвардинга). Трейс-сторона — гистограмма Swap
+      (11 корзин) + REXLOG-выводы ридера. NXR observer-код не переиспользован
+      напрямую: он завязан на их перехват D3D-вызовов и форк SDK
+      («recomp change 26»), методология перенесена.
+- [ ] **Патч травы (`mininicjas_foliage_spirv.h`) и рефракция воды:**
+      dslib-путь (deko); cvar `mininicjas_foliage_fast_alpha` уже в сборке
+      (MN-NX). Для гибридного пути шейдеры травы/воды рендерятся штатной
+      трансляцией движка — проверка на устройстве.
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
       `shaders/ds_shader_library.*` — подключены, TU собираются) +
@@ -135,9 +140,11 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       `DestinosVulkan` (Phase 4-заметка в коде); frame limiter
       (`minininjas_frame_limiter.h`) в ring reader; resolve-swap как
       книпинг (без перекопирования) — база в `DestinosVulkan::Copiar`.
-- [ ] Busy-wait taming (NFS docs), выборочный
-      read-back (64×64 экспозиция), LTO/PGO под NDK-clang
-      (аналог GCC-проходов донора).
+- [x] Busy-wait taming: WAIT_REG_MEM ридера спит короткими квантами и
+      честно опрашивает; выборочный read-back — фейковые ZPD-счётчики
+      (без GPU read-back). LTO: опция `MINININJAS_LTO` в CMake
+      (IPO NDK-clang); PGO-хуки (`RexSwitchProfilerEnabled`) включены.
+- [ ] PGO/LTO-замеры и выборочный read-back — уточнение на устройстве.
 - [ ] Замеры по методологии NFS `docs/measuring.md`; тепловые лимиты
       телефона (нужен прогон на устройстве).
 

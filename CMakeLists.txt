@@ -136,6 +136,19 @@ if(MINININJAS_TARGET STREQUAL "android")
     "${REXSDK_DIR}/thirdparty/xxHash"
     "${REXSDK_DIR}/thirdparty/renderdoc")
   target_compile_definitions(minininjas PRIVATE MINININJAS_DEKO3D=0 MINININJAS_ANDROID=1 MINININJAS_X360_VULKAN=1)
+  # Phase-4: link-time optimization (NFS donor's GCC LTO analogue, NDK clang).
+  option(MINININJAS_LTO "Build the game library with LTO (Phase-4 optimization)" OFF)
+  if(MINININJAS_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT minininjas_ipo OUTPUT minininjas_ipo_error)
+    if(minininjas_ipo)
+      set_property(TARGET minininjas PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+      set_property(TARGET minininjas_recomp PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+      message(STATUS "MiniNinjas: LTO enabled")
+    else()
+      message(WARNING "MiniNinjas: LTO not supported: ${minininjas_ipo_error}")
+    endif()
+  endif()
   # rex::runtime alone has no graphics stack: the hybrid engine needs the SDK
   # Xenos/Vulkan targets (rexgpu-xenos) and the UI layer (provider/presenter).
   target_link_libraries(minininjas PRIVATE minininjas_recomp rex::runtime
