@@ -171,10 +171,21 @@ jobs:
 
       - name: Упаковать смоук-APK (без игровых данных)
         run: |
-          LIB="$(find build/link -name 'libmini*.so' | head -1)"
-          echo "lib: $LIB"
-          python3 android/tools/build_apk.py --lib "$LIB" --out mini-ninjas-smoke.apk
-          ls -la mini-ninjas-smoke.apk
+          status=0
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/build-tools" 2>/dev/null || echo "no build-tools"
+            ls "$ANDROID_HOME/platforms" 2>/dev/null || echo "no platforms"
+            LIB="$(find build/link -name 'libmini*.so' | head -1)"
+            echo "lib: $LIB"
+            python3 android/tools/build_apk.py --lib "$LIB" --out mini-ninjas-smoke.apk
+          } > apk.log 2>&1 || status=1
+          grep -m 15 -E -B2 -A2 "error|Error|Traceback|not found|no " apk.log | awk 'length($0) < 300' | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -25 apk.log
+          ls -la mini-ninjas-smoke.apk 2>/dev/null || true
+          exit $status
 
       - name: Загрузить смоук-APK
         if: success()
