@@ -126,8 +126,10 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       движка. Осталось: проверка на устройстве.
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
-      `shaders/ds_shader_library.*` — подключены, TU собираются) +
-      Android-фиксы SPIR-V по мотивам NXNA `tools/spv_android.py`.
+      `shaders/ds_shader_library.*` — подключены, TU собираются).
+      Android-фиксы SPIR-V: инфраструктура готова (`minininjas_spv_audit.*`,
+      аудит interlock/FragDepth/integer-input/sets при загрузке библиотеки,
+      ран `47826439867`); сами переписывания — после данных с устройства.
 - [x] Верификация через observer/trace-методологию NXR: перенесена как
       `VerificarEspejo()` (observer) + гистограмма Swap `IntervalosEntreSwaps`,
       `CostePresentar` и счётчики `estadisticas_` (trace; см. пункт выше).
