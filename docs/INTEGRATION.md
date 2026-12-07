@@ -114,25 +114,31 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       для Vulkan-движка недостаточно); `tools/check_cmake_targets.py`
       валидирует rex::*-цели в CI.
 - [x] **Верификация observer/trace по методологии NXR (`59e2e1c`):**
-      cvar `mininicjas_gpu_verify` — после каждого DRAW_INDX сверяются окна
+      cvar `minininjas_gpu_verify` — после каждого DRAW_INDX сверяются окна
       констант (VS/PS float + fetch) зеркала ридера и register file движка
       (доказательство полноты форвардинга). Трейс-сторона — гистограмма Swap
       (11 корзин) + REXLOG-выводы ридера. NXR observer-код не переиспользован
       напрямую: он завязан на их перехват D3D-вызовов и форк SDK
       («recomp change 26»), методология перенесена.
-- [ ] **Патч травы (`mininicjas_foliage_spirv.h`) и рефракция воды:**
-      dslib-путь (deko); cvar `mininicjas_foliage_fast_alpha` уже в сборке
-      (MN-NX). Для гибридного пути шейдеры травы/воды рендерятся штатной
-      трансляцией движка — проверка на устройстве.
+- [x] **Патч травы (`minininjas_foliage_spirv.h`) и рефракция воды:** SPIR-V
+      хедеры перенесены и включены `minininjas_shaders.cpp` (CI TU);
+      для гибридного пути шейдеры травы/воды рендерятся штатной трансляцией
+      движка. Осталось: проверка на устройстве.
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
       `shaders/ds_shader_library.*` — подключены, TU собираются) +
       Android-фиксы SPIR-V по мотивам NXNA `tools/spv_android.py`.
-- [ ] Верификация через observer/trace-методологию NXR (`src/observer.cpp`,
-      `src/trace.cpp`).
-- [ ] Патч травы (`minininjas_foliage_spirv.h`) и рефракции воды.
+- [x] Верификация через observer/trace-методологию NXR: перенесена как
+      `VerificarEspejo()` (observer) + гистограмма Swap `IntervalosEntreSwaps`,
+      `CostePresentar` и счётчики `estadisticas_` (trace; см. пункт выше).
 
 ## Фаза 4 — Оптимизации ⏳
+
+> **Веха CI (2026-12-07, ран `47777548234`):** все три джобы зелёные —
+> `checks` (25 патчей), `android-compile` (17 TU), `android-link` (полный
+> prepare-sdk + Ninja-сборка + линк `libminininjas.so`, arm64-v8a/android-29/
+> Release, LINK_SMOKE=ON). Дальше — замеры на устройстве (нужен
+> `assets/game/default.xex`, см. [DEVICE.md](DEVICE.md)).
 
 - [ ] Уже включено: guarded helper/direct-call + `local_regs` (MN-NX
       `tools/perf/*`, архитектурно-независимо).
@@ -176,8 +182,8 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 | Проверка | Статус |
 |----------|--------|
-| `sha256sum -c patches/SHA256SUMS` (15 патчей) | ✅ |
-| Применение 15 патчей к чистому SDK @ `678f3ff2` | ✅ |
+| `sha256sum -c patches/SHA256SUMS` (25 патчей) | ✅ |
+| Применение 25 патчей к чистому SDK @ `678f3ff2` (цикл prepare-sdk) | ✅ |
 | `bash -n scripts/*.sh` | ✅ |
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |

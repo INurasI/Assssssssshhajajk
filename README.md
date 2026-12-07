@@ -24,7 +24,7 @@
 ## Быстрый старт
 
 ```sh
-scripts/prepare-sdk.sh                 # SDK @ 678f3ff2 + 14 патчей
+scripts/prepare-sdk.sh                 # SDK @ 678f3ff2 + 25 патчей
 # положите assets/game/default.xex (ваша копия; проверяется SHA-256)
 scripts/build-host.sh && scripts/generate.sh   # трансляция PPC→C++
 scripts/build-android.sh               # NDK r27+, ANDROID_HOME
