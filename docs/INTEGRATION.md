@@ -88,10 +88,22 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
       с барьерами по контракту и submit на queue 0; гистограмма интервалов
       Swap (11 корзин) для замеров Фазы 4. `src/minininjas_cvars.cpp` —
       определения cvar для линковки Android без deko-бэкенда.
-- [ ] **Осталось (GPU):** content-резолв (исходный render target → резолва,
-      усреднение MSAA) — порт `RenderDk::Copiar3D`; трансляция draw
-      (регистры+шейдеры → Vulkan) — порт `dibujos.cpp` на
-      `rex/graphics/vulkan` pipeline_cache/primitive_processor.
+- [x] **Гибридный Vulkan-движок (2026-12-07, `425a047`):** рендеринг =
+      гибрид «игровая логика + generic-конвейер». Ридер кольца сохраняет
+      MMIO, D3D-ожидания, scratch-зеркала, frame-limiter и PGO; каждый пакет
+      (type0/1/3, кроме WAIT_REG_MEM/EVENT_WRITE_ZPD/INTERRUPT — их политика
+      авторитетно у ридера) форвардится в `ExecutePacket` движка
+      `MotorVulkan` (подкласс `VulkanGraphicsSystem`):
+      `VulkanCommandProcessor` рисует, переводит шейдеры (SPIR-V), кэширует
+      текстуры, резолвит и презентует (`IssueSwap` → `RefreshGuestOutput`).
+      Guard от straddle-пакетов на кольцевой границе. Создание движка
+      отложено до окна/кернела (порядок «презентация раньше headless» —
+      требование SDK). glslang-сабмодуль + include добавлены в CI.
+- [ ] **Осталось (GPU):** контент-resolve и draw-translation теперь идут
+      generic-конвейером (SDK `render_target_cache`/`pipeline_cache`); из
+      nfsmw-оптимизаций (cvar `nfsmw_*`) активна их generic-часть; deko-специфика
+      остаётся справочной. Оффлайн-перевод шейдеров — следующий шаг
+      (сейчас рантайм-трансляция).
 - [ ] Офлайн-трансляция шейдеров (XenosRecomp-конвейер NFS
       `shaders/XenosRecomp`, MIT) + библиотека `.dslib` (MN-NX
       `shaders/ds_shader_library.*` — подключены, TU собираются) +
@@ -136,7 +148,7 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 
 Итерации до зелёного статуса проводились по аннотациям ошибок раннера
 (полные логи Actions из песочницы недоступны). Статус: **зелёный
-(2026-12-06, run 47692913046)**.
+(2026-12-07, run 47748338912)**.
 
 ## Контроль качества
 
@@ -148,5 +160,5 @@ NXR = NativeXRenderer, NFS = nfsmw-nx.
 | `python3 -m py_compile android/tools/build_apk.py tools/*.py` | ✅ |
 | `node --check tools/perf/*.cjs` | ✅ |
 | Компиляция `src/minininjas_gpu_android.cpp` против заголовков патченого SDK (zig c++ / libc++, C++23) | ✅ объект собран |
-| NDK-компиляция Android-слоя (CI, 16 TU, NDK 27.3) | ✅ run 47741982962 |
+| NDK-компиляция Android-слоя (CI, 16 TU, NDK 27.3) | ✅ run 47748338912 (гибридный движок) |
 | Устройство | ⏳ |
