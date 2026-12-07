@@ -169,6 +169,20 @@ jobs:
           ls -la build/link/*.so 2>/dev/null || true
           exit $status
 
+      - name: Упаковать смоук-APK (без игровых данных)
+        run: |
+          LIB="$(find build/link -name 'libmini*.so' | head -1)"
+          echo "lib: $LIB"
+          python3 android/tools/build_apk.py --lib "$LIB" --out mini-ninjas-smoke.apk
+          ls -la mini-ninjas-smoke.apk
+
+      - name: Загрузить смоук-APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-ninjas-smoke-apk
+          path: mini-ninjas-smoke.apk
+
       - name: Загрузить link.log
         if: always()
         uses: actions/upload-artifact@v4
