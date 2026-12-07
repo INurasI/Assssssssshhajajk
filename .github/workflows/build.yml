@@ -27,7 +27,6 @@ jobs:
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
           python3 -m py_compile android/tools/build_apk.py tools/*.py
-          python3 tools/check_cmake_targets.py
           shopt -s nullglob
           for f in tools/perf/*.cjs tools/*.cjs tools/*.py; do
             case "$f" in
@@ -54,6 +53,9 @@ jobs:
 
       - name: SDK (заголовки) с патчами
         run: bash scripts/prepare-sdk.sh --headers-only
+
+      - name: Валидация rex::*-целей CMake (линк-строки)
+        run: python3 tools/check_cmake_targets.py
 
       - name: Компиляция TU (arm64-v8a, NDK clang, C++23)
         run: |

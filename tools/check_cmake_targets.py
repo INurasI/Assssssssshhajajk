@@ -15,7 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def sdk_targets() -> set:
     targets = set()
-    for cmakelists in (ROOT / "sdk").rglob("CMakeLists.txt"):
+    sdk = ROOT / "sdk"
+    if not (sdk / "CMakeLists.txt").exists():
+        print("note: sdk/ is absent (prepare-sdk.sh not run); nothing to validate")
+        return targets
+    for cmakelists in sdk.rglob("CMakeLists.txt"):
         text = cmakelists.read_text(encoding="utf-8", errors="replace")
         # add_library(rex::name ALIAS real) / add_library(rex::name ...)
         for m in re.finditer(r"add_library\(\s*(rex::[\w-]+)", text):
@@ -37,6 +41,8 @@ def used_targets() -> set:
 def main() -> int:
     known = sdk_targets()
     used = used_targets()
+    if not known:
+        return 0  # sdk/ absent: validated in the CI job that prepares the SDK
     missing = sorted(used - known)
     if missing:
         for name in missing:
