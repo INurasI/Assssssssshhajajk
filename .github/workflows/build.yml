@@ -140,14 +140,32 @@ jobs:
             NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
           fi
           echo "NDK: $NDK"
-          cmake -G Ninja -S . -B build/link \
-            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-29 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DMINININJAS_TARGET=android \
-            -DMINININJAS_LINK_SMOKE=ON \
-            -DMINININJAS_GENERATED_DIR="$GITHUB_WORKSPACE/tools/ci/link_smoke"
-          cmake --build build/link
-          ls -la build/link/*.so
-          echo "link smoke OK"
+          status=0
+          {
+            echo "== cmake configure"
+            cmake -G Ninja -S . -B build/link \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-29 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DMINININJAS_TARGET=android \
+              -DMINININJAS_LINK_SMOKE=ON \
+              -DMINININJAS_GENERATED_DIR="$GITHUB_WORKSPACE/tools/ci/link_smoke"
+            echo "== build"
+            cmake --build build/link
+          } > link.log 2>&1 || status=1
+          # Логи Actions из песочницы недоступны: ошибки — через аннотации.
+          grep -m 25 -E "CMake Error|error:|undefined reference|undefined symbol|Error " link.log | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -25 link.log
+          ls -la build/link/*.so 2>/dev/null || true
+          exit $status
+
+      - name: Загрузить link.log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-log
+          path: link.log
+          if-no-files-found: ignore
