@@ -155,6 +155,7 @@ jobs:
               -DCMAKE_BUILD_TYPE=Release \
               -DMINININJAS_TARGET=android \
               -DMINININJAS_LINK_SMOKE=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF \
               -DMINININJAS_GENERATED_DIR="$GITHUB_WORKSPACE/tools/ci/link_smoke"
             echo "== build"
             cmake --build build/link
