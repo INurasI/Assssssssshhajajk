@@ -98,6 +98,7 @@
 #define XXH_INLINE_ALL
 #include <xxhash.h>
 
+REXCVAR_DECLARE(bool, minininjas_gpu_verify);
 REXCVAR_DECLARE(bool, nfsmw_sombras_sin_vegetacion);
 REXCVAR_DECLARE(int32_t, deko_altura_minima_destino);
 REXCVAR_DECLARE(bool, deko_altura_destino_ajustada);
@@ -670,6 +671,40 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 
   // --- PM4 packets ------------------------------------------------------------
 
+#if MINININJAS_X360_VULKAN
+  // NXR observer methodology (donor audit §10): proves the forwarding path
+  // keeps the engine's register file equal to the reader's mirror. Only the
+  // shader constant windows are compared — pure forwarded data the local
+  // policy (VGT writes, MMIO seeding) never touches. Off by default
+  // (minininjas_gpu_verify).
+  void VerificarEspejo() {
+    if (!motor_ || !motor_->command_processor()) {
+      return;
+    }
+    const uint32_t* motor = motor_->register_file()->values;
+    uint32_t fallidos = 0;
+    auto comparar = [&](uint32_t ini, uint32_t fin) {
+      fin = std::min(fin, kRegisterCount);
+      for (uint32_t i = ini; i < fin; ++i) {
+        if (registers_[i] != motor[i]) {
+          REXLOG_WARN("[gpu] verify: register {:04X} mirror {:08X} != engine {:08X}", i, registers_[i], motor[i]);
+          if (++fallidos >= 32) {
+            return;
+          }
+        }
+      }
+    };
+    // 512 float constants (vec4) + 32 fetch constants (6 dwords each).
+    comparar(rex::graphics::XE_GPU_REG_SHADER_CONSTANT_000_X,
+             rex::graphics::XE_GPU_REG_SHADER_CONSTANT_000_X + 512 * 4);
+    comparar(rex::graphics::XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0,
+             rex::graphics::XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 + 32 * 6);
+    if (fallidos) {
+      REXLOG_WARN("[gpu] verify: {} mismatched register(s) this draw", fallidos);
+    }
+  }
+#endif
+
   // Consumes a whole packet, or leaves the position untouched if it is not complete yet.
   bool Packet(Reader& reader, int depth, uint32_t base_guest) {
     const uint32_t inicio = reader.pos;
@@ -710,6 +745,9 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
       const bool lineal = !reader.mask || (off + count + 1 <= reader.mask + 1);
       if (lineal) {
         motor_->command_processor()->ExecutePacket(base_guest + off * sizeof(uint32_t), count + 1);
+        if (tipo == 3 && opcode == xenos::PM4_DRAW_INDX && REXCVAR_GET(minininjas_gpu_verify)) {
+          VerificarEspejo();
+        }
       } else {
         REXLOG_WARN("[gpu] packet straddles the ring wrap; the engine skips it");
       }
@@ -1182,6 +1220,11 @@ class RingGraphicsSystem final : public rex::system::IGraphicsSystem {
 };
 
 }  // namespace
+
+#if MINININJAS_X360_VULKAN
+REXCVAR_DEFINE_BOOL(minininjas_gpu_verify, false, "MiniNinjas",
+    "Compare the reader's register mirror with the engine's register file after draws (NXR observer methodology)");
+#endif
 
 std::unique_ptr<rex::system::IGraphicsSystem> CreateGraphicsSystem() {
   return std::make_unique<RingGraphicsSystem>();
