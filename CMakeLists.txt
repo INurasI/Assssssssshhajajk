@@ -128,6 +128,7 @@ if(MINININJAS_TARGET STREQUAL "android")
     src/minininjas_nativo_destinos.cpp
     src/minininjas_cvars.cpp
     src/minininjas_shaders.cpp
+    src/minininjas_spv_audit.cpp
     shaders/ds_shader_library.cpp
     ${android_native_dir}/android_app_context.cpp
     ${android_native_dir}/android_surface.cpp
@@ -188,6 +189,7 @@ else()
     src/switch_heap.cpp
     src/minininjas_gpu.cpp
     src/minininjas_shaders.cpp
+    src/minininjas_spv_audit.cpp
     shaders/ds_shader_library.cpp)
   set_source_files_properties(src/minininjas_native.cpp PROPERTIES
     COMPILE_OPTIONS "-fno-strict-aliasing;-ffp-contract=off")

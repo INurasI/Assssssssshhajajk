@@ -28,6 +28,7 @@
 #define XXH_FORCE_MEMORY_ACCESS 0
 #define XXH_INLINE_ALL
 #include <xxhash.h>
+#include "minininjas_spv_audit.h"
 #include "minininjas_foliage_spirv.h"
 
 REXCVAR_DECLARE(bool, minininjas_foliage_fast_alpha);
@@ -265,6 +266,7 @@ bool Biblioteca::Cargar(const std::filesystem::path& archivo) {
   const auto& shaders = d.biblioteca.shaders();
   d.entradas.clear();
   d.entradas.reserve(shaders.size());
+  AuditoriaSpirv auditado;
   uint32_t ignorados = 0;
   for (uint32_t i = 0; i < shaders.size(); ++i) {
     EntradaShader e;
@@ -305,12 +307,19 @@ bool Biblioteca::Cargar(const std::filesystem::path& archivo) {
       e.kills = ContarKills(e.spirv);
       e.descarta = e.kills != 1;  // 1 = only the alpha test's
     }
+    auditado.Combinar(AuditarSpirvAndroid(e.spirv));
     d.entradas.push_back(std::move(e));
   }
   for (uint32_t i = 0; i < d.entradas.size(); ++i) {
     const EntradaShader& e = d.entradas[i];
     d.candidatos[{e.vertices, uint32_t(e.microcodigo.size())}].push_back(i);
     d.por_shader[e.juego] = i;
+  }
+  if (!auditado.Vacio()) {
+    REXLOG_WARN("[shaders] SPIR-V Android audit: interlock in {} shaders ({} ops), "
+                "FragDepth writes in {} ({} stores), {} integer inputs, descriptor sets {:#x}",
+                auditado.shaders_interlock, auditado.ops_interlock, auditado.shaders_fragdepth,
+                auditado.stores_fragdepth, auditado.inputs_enteros, auditado.mascara_sets);
   }
   d.cargada = !d.entradas.empty();
   return d.cargada;
