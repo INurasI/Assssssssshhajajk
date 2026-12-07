@@ -11,6 +11,13 @@
 #include <rex/cvar.h>
 
 // --- deko3d group (render-target setup the Mini Ninjas ring reader sets) ----
+#if MINININJAS_ANDROID
+// Defined in the SDK only by the Switch input driver (not compiled here);
+// the app layer reads it via mininicjas_app.h.
+REXCVAR_DEFINE_BOOL(input_service_shortcuts, false, "Input",
+    "Enable OS-level input service shortcuts (disabled on Android)");
+#endif
+
 REXCVAR_DEFINE_BOOL(deko_altura_destino_ajustada, false, "deko3d",
                     "Allocate only the requested render-target rows.");
 REXCVAR_DEFINE_INT32(deko_altura_minima_destino, 720, "deko3d",
