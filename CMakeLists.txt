@@ -117,6 +117,7 @@ if(MINININJAS_TARGET STREQUAL "android")
     src/minininjas_gpu_android.cpp
     src/minininjas_gpu.cpp
     src/minininjas_nativo_destinos.cpp
+    src/minininjas_cvars.cpp
     src/minininjas_shaders.cpp
     shaders/ds_shader_library.cpp
     ${android_native_dir}/android_app_context.cpp
