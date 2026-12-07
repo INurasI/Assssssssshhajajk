@@ -52,3 +52,4 @@ tools/ndk-lite/ndk-root/toolchains/llvm/prebuilt/linux-x86_64/sysroot/
 tools/ndk-lite/ndk-root/toolchains/llvm/prebuilt/linux-x86_64/lib/
 tools/ndk-lite/ndk-root/platforms/
 tools/ndk-lite/ndk-root/source.properties
+*.apk
