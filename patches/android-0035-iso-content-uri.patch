@@ -1,17 +1,35 @@
 diff -ruN a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
 --- a/src/core/filesystem_posix.cpp	2026-12-08 08:47:34.307775869 +0000
-+++ b/src/core/filesystem_posix.cpp	2026-12-08 08:47:34.315775923 +0000
-@@ -316,6 +316,16 @@
++++ b/src/core/filesystem_posix.cpp	2026-12-08 09:01:45.901638982 +0000
+@@ -12,6 +12,7 @@
+ #include <assert.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <errno.h>
+ 
+ #include <iostream>
+ 
+@@ -316,6 +317,26 @@
    return false;
  }
  
 +#if REX_PLATFORM_ANDROID
 +// PARCHE LOCAL - URI content:// (tools/parche_iso.py)
 +// Deteccion de URIs content:// de Android Storage Access Framework. La
-+// apertura (OpenAndroidContentFileDescriptor) la implementa la capa
-+// Android en android/native/android_content_file.cpp.
++// apertura real (OpenAndroidContentFileDescriptor) la implementa la capa
++// Android en android/native/android_content_file.cpp; aqui queda una
++// version DEBIL que falla con ENOSYS para los enlaces que no llevan esa
++// capa (el rexglue de prueba de enlace). El simbolo fuerte gana.
 +bool IsAndroidContentUri(const std::string_view source) {
 +  return source.starts_with("content://");
++}
++
++__attribute__((weak)) int OpenAndroidContentFileDescriptor(const std::string_view uri,
++                                                           const char* mode) {
++  (void)uri;
++  (void)mode;
++  errno = ENOSYS;
++  return -1;
 +}
 +#endif  // REX_PLATFORM_ANDROID
 +
