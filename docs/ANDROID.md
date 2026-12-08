@@ -119,6 +119,8 @@ adb logcat -s rex glUE | tee logcat.txt
 | `resolution_scale` | 1 | Ішкі рендер ажыратымдылығы. **Квадраттық қымбат**: x2 = 4 есе пиксель; x1 нашар GPU-да ғана қалдырыңыз |
 | `readback_resolve` | `none` | Кескін жуылып, күн «жарылып» тұрса — `fast` көріңіз (әр кадр GPU→CPU көшірме, визуалдық түзету, қымбат) |
 | `present_effect` | `fsr` (Android) | Қонақ кескінді экранға созу тәсілі: `fsr` (FSR1 — жиектерді сақтай отырып үлкейтеді + өткірледік), `cas` (тек өткірледік), `bilinear` (қарапайым, бұлдыр). Қосымша: `present_fsr_sharpness_reduction`, `present_cas_additional_sharpness` |
+| `vulkan_vigia_fences` | `true` | GPU fence күзетшісі (бөлек жіп) — Turnip драйверінде кадр уақытын үнемдейді (android-0025) |
+| `vulkan_recortar_area` | `false` | Әр render pass тек боялатын аймақты жүктейді/сақтайды (android-0027) — Turnip-те тексеруге болады; Qualcomm-да әсері жоқ |
 
 Ескертулер (донордың `problemas-conocidos` сабақтары):
 
