@@ -105,6 +105,7 @@ adb logcat -s rex glUE | tee logcat.txt
 | `NtCreateFile FAILED` × ~43 | **Қалыпты жағдай** — ойын бар болмаған файлдарды тексереді; қудаламаңыз |
 | `Too few processor cores` | аз ядро — XMA тұмсықтары жиілеуі мүмкін (жоғарыдағымен байланысты) |
 | `Loaded config from ...` | конфиг файлының нақты жолы (log_level=debug) |
+| `fps: 58.9 (294 frames in 5.0 s, 17.0 ms per frame)` | қонақ FPS санағышы (android-0023) — әр 5 секунд; ойын өзі көрсететін кадрлар |
 
 ### Баптаулар (томл-файлдағы cvar-лар)
 
@@ -117,6 +118,7 @@ adb logcat -s rex glUE | tee logcat.txt
 | `max_fps` | 0 (жоқ) | 30/60 қойса — батарея/жылу үшін. **Ойынды баяулатпайды** (қонақ vblank бөлек тілде) |
 | `resolution_scale` | 1 | Ішкі рендер ажыратымдылығы. **Квадраттық қымбат**: x2 = 4 есе пиксель; x1 нашар GPU-да ғана қалдырыңыз |
 | `readback_resolve` | `none` | Кескін жуылып, күн «жарылып» тұрса — `fast` көріңіз (әр кадр GPU→CPU көшірме, визуалдық түзету, қымбат) |
+| `present_effect` | `fsr` (Android) | Қонақ кескінді экранға созу тәсілі: `fsr` (FSR1 — жиектерді сақтай отырып үлкейтеді + өткірледік), `cas` (тек өткірледік), `bilinear` (қарапайым, бұлдыр). Қосымша: `present_fsr_sharpness_reduction`, `present_cas_additional_sharpness` |
 
 Ескертулер (донордың `problemas-conocidos` сабақтары):
 
