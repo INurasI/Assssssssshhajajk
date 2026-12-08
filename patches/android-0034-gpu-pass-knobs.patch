@@ -1,5 +1,5 @@
 diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
---- a/src/graphics/command_processor.cpp	2026-12-08 08:14:42.138274018 +0000
+--- a/src/graphics/command_processor.cpp	2026-12-08 08:22:28.757410559 +0000
 +++ b/src/graphics/command_processor.cpp	2026-12-08 08:14:42.142274045 +0000
 @@ -13,7 +13,9 @@
  #include <cinttypes>
@@ -11,55 +11,7 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
  
  #include <fmt/format.h>
  
-@@ -27,6 +29,17 @@
- #include <rex/graphics/pipeline/texture/info.h>
- #include <rex/graphics/sampler_info.h>
- #include <rex/graphics/xenos.h>
-+
-+// PARCHE LOCAL - vblank: futex para que la espera del flip despierte con el
-+// vblank, y el hilo del vblank con el swap (tools/parche_vblank.py).
-+#if defined(__linux__)
-+#include <linux/futex.h>
-+#include <sys/syscall.h>
-+#include <unistd.h>
-+#endif
-+#include <atomic>
-+#include <climits>
-+#include <ctime>
- #include <rex/logging.h>
- #include <rex/math.h>
- #include <rex/memory.h>
-@@ -35,6 +48,29 @@
- #include <rex/system/kernel_state.h>
- #include <rex/system/user_module.h>
- 
-+// PARCHE LOCAL - tiempos: lo que el CP pasa esperando, en nanosegundos. Los
-+// define src/graphics/vulkan/command_processor.cpp, que es quien los escribe
-+// junto a la linea de fps.
-+#include <atomic>
-+#include <chrono>
-+extern "C" std::atomic<uint64_t> nfsmw_cp_ocioso_ns;
-+extern "C" std::atomic<uint64_t> nfsmw_cp_registro_ns;
-+extern "C" std::atomic<uint32_t> nfsmw_cp_registro_esperas;
-+extern "C" std::atomic<uint64_t> nfsmw_cp_primario_ns;
-+extern "C" std::atomic<uint64_t> nfsmw_cp_rptr_ns;
-+extern "C" std::atomic<uint32_t> nfsmw_cp_primarios;
-+// Tiempo exclusivo por tipo de paquete: 0-127 los PM4 de tipo 3 por opcode,
-+// 128 los de tipo 0 (escrituras de registros), 129 los de tipo 1 y 2. Solo
-+// los toca el hilo del CP (tambien quien los imprime). Cuesta cuatro lecturas
-+// del reloj por paquete (~14000 paquetes por fotograma en el menu 3D, 1-2 ms),
-+// asi que va aparte y apagado por defecto.
-+REXCVAR_DEFINE_BOOL(medir_paquetes, false, "GPU",
-+                    "Medir el tiempo del procesador de comandos por tipo de paquete PM4 (log)");
-+extern "C" {
-+uint64_t nfsmw_cp_paquete_ns[130] = {};
-+uint32_t nfsmw_cp_paquete_n[130] = {};
-+}
-+
- REXCVAR_DEFINE_BOOL(vsync, true, "GPU", "Enable vertical sync");
- 
- REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
-@@ -80,8 +116,49 @@
+@@ -114,8 +116,49 @@
                      "pipelines are being prepared.")
      .lifecycle(rex::cvar::Lifecycle::kHotReload);
  
@@ -109,110 +61,8 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
  using namespace rex::graphics::xenos;
  
  namespace {
-@@ -221,6 +298,7 @@
-       // We spin here waiting for new ones, as the overhead of waiting on our
-       // event is too high.
-       PrepareForWait();
-+      const auto nfsmw_ocioso_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
- #if !REX_PLATFORM_SWITCH
-       uint32_t loop_count = 0;
- #endif
-@@ -243,6 +321,11 @@
-         write_ptr_index = write_ptr_index_.load();
-       } while (worker_running_ && pending_fns_.empty() &&
-                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
-+      nfsmw_cp_ocioso_ns.fetch_add(  // PARCHE LOCAL - tiempos
-+          uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-+                       std::chrono::steady_clock::now() - nfsmw_ocioso_desde)
-+                       .count()),
-+          std::memory_order_relaxed);
-       ReturnFromWait();
-       if (!worker_running_ || !pending_fns_.empty()) {
-         continue;
-@@ -251,7 +334,9 @@
-     assert_true(read_ptr_index_ != write_ptr_index);
+@@ -459,6 +502,28 @@
  
-     // Execute. Note that we handle wraparound transparently.
-+    const auto nfsmw_primario_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
-     read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
-+    const auto nfsmw_primario_hasta = std::chrono::steady_clock::now();
- 
-     // TODO(benvanik): use reader->Read_update_freq_ and only issue after moving
-     //     that many indices.
-@@ -259,6 +344,17 @@
-       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(read_ptr_writeback_ptr_),
-                                        read_ptr_index_);
-     }
-+    nfsmw_cp_primario_ns.fetch_add(
-+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(nfsmw_primario_hasta -
-+                                                                      nfsmw_primario_desde)
-+                     .count()),
-+        std::memory_order_relaxed);
-+    nfsmw_cp_rptr_ns.fetch_add(
-+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-+                     std::chrono::steady_clock::now() - nfsmw_primario_hasta)
-+                     .count()),
-+        std::memory_order_relaxed);
-+    nfsmw_cp_primarios.fetch_add(1, std::memory_order_relaxed);
- 
-     // FIXME: We're supposed to process the WAIT_UNTIL register at this point,
-     // but no games seem to actually use it.
-@@ -352,8 +448,82 @@
-   return it != extended_register_values_.end() ? it->second : 0;
- }
- 
-+// PARCHE LOCAL - vblank (tools/parche_vblank.py).
-+namespace {
-+std::atomic<uint32_t> nfsmw_vblank_seq{0};
-+// El swap del juego, para el vsync adaptativo: si el fotograma ya llego tarde,
-+// el flip no tiene por que esperar al siguiente vblank de la rejilla.
-+std::atomic<uint32_t> nfsmw_swap_seq{0};
-+}  // namespace
-+
-+void NfsmwAvisarSwap() {
-+#if defined(__linux__)
-+  nfsmw_swap_seq.fetch_add(1, std::memory_order_release);
-+  syscall(SYS_futex, reinterpret_cast<uint32_t*>(&nfsmw_swap_seq), FUTEX_WAKE_PRIVATE, INT_MAX,
-+          nullptr, nullptr, 0);
-+#endif
-+}
-+
-+// Duerme hasta el proximo swap, como mucho lo pedido.
-+void NfsmwEsperarSwap(int64_t nanos) {
-+#if defined(__linux__)
-+  const uint32_t antes = nfsmw_swap_seq.load(std::memory_order_acquire);
-+  timespec t;
-+  t.tv_sec = time_t(nanos / 1000000000);
-+  t.tv_nsec = long(nanos % 1000000000);
-+  syscall(SYS_futex, reinterpret_cast<uint32_t*>(&nfsmw_swap_seq), FUTEX_WAIT_PRIVATE, antes, &t,
-+          nullptr, 0);
-+#else
-+  rex::thread::Sleep(std::chrono::nanoseconds(nanos));
-+#endif
-+}
-+
-+void NfsmwAvisarVblank() {
-+#if defined(__linux__)
-+  nfsmw_vblank_seq.fetch_add(1, std::memory_order_release);
-+  syscall(SYS_futex, reinterpret_cast<uint32_t*>(&nfsmw_vblank_seq), FUTEX_WAKE_PRIVATE, INT_MAX,
-+          nullptr, nullptr, 0);
-+#endif
-+}
-+
-+// Duerme hasta el proximo vblank, como mucho lo pedido.
-+static void NfsmwEsperarVblank(std::chrono::milliseconds tope) {
-+#if defined(__linux__)
-+  const uint32_t antes = nfsmw_vblank_seq.load(std::memory_order_acquire);
-+  timespec t;
-+  t.tv_sec = time_t(tope.count() / 1000);
-+  t.tv_nsec = long((tope.count() % 1000) * 1000000);
-+  syscall(SYS_futex, reinterpret_cast<uint32_t*>(&nfsmw_vblank_seq), FUTEX_WAIT_PRIVATE, antes, &t,
-+          nullptr, 0);
-+#else
-+  rex::thread::Sleep(tope);
-+#endif
-+}
-+
  void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
    RegisterFile& regs = *register_file_;
 +  // PARCHE LOCAL - una pasada (tools/parche_una_pasada.py): el desplazamiento
@@ -240,7 +90,7 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
    if (index >= RegisterFile::kRegisterCount) {
      auto [it, inserted] = extended_register_values_.insert_or_assign(index, value);
      (void)it;
-@@ -365,6 +535,17 @@
+@@ -470,6 +535,17 @@
      return;
    }
  
@@ -258,71 +108,7 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
    // Volatile for the WAIT_REG_MEM loop.
    const_cast<volatile uint32_t&>(regs.values[index]) = value;
    if (!regs.GetRegisterInfo(index)) {
-@@ -733,19 +914,58 @@
-     REXGPU_WARN("GPU packet is CDCDCDCD - probably read uninitialized memory!");
-   }
- 
-+  // PARCHE LOCAL - tiempos: tiempo EXCLUSIVO por tipo de paquete. Un
-+  // INDIRECT_BUFFER ejecuta paquetes dentro; mientras tanto su reloj se para,
-+  // para no contar dos veces.
-+  using NfsmwReloj = std::chrono::steady_clock;
-+  static int nfsmw_pila_clave[32];
-+  static NfsmwReloj::time_point nfsmw_pila_desde[32];
-+  static int nfsmw_prof = 0;
-+  auto nfsmw_ns = [](NfsmwReloj::duration d) {
-+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count());
-+  };
-+  const int nfsmw_clave =
-+      packet_type == 3 ? int((packet >> 8) & 0x7F) : 128 + int(packet_type != 0);
-+  const bool nfsmw_medir = nfsmw_prof < 32 && REXCVAR_GET(medir_paquetes);
-+  if (nfsmw_medir) {
-+    const auto ahora = NfsmwReloj::now();
-+    if (nfsmw_prof > 0) {
-+      nfsmw_cp_paquete_ns[nfsmw_pila_clave[nfsmw_prof - 1]] +=
-+          nfsmw_ns(ahora - nfsmw_pila_desde[nfsmw_prof - 1]);
-+    }
-+    nfsmw_pila_clave[nfsmw_prof] = nfsmw_clave;
-+    nfsmw_pila_desde[nfsmw_prof] = ahora;
-+    ++nfsmw_prof;
-+  }
-+  bool nfsmw_resultado;
-   switch (packet_type) {
-     case 0x00:
--      return ExecutePacketType0(reader, packet);
-+      nfsmw_resultado = ExecutePacketType0(reader, packet);
-+      break;
-     case 0x01:
--      return ExecutePacketType1(reader, packet);
-+      nfsmw_resultado = ExecutePacketType1(reader, packet);
-+      break;
-     case 0x02:
--      return ExecutePacketType2(reader, packet);
-+      nfsmw_resultado = ExecutePacketType2(reader, packet);
-+      break;
-     case 0x03:
--      return ExecutePacketType3(reader, packet);
-+      nfsmw_resultado = ExecutePacketType3(reader, packet);
-+      break;
-     default:
-       assert_unhandled_case(packet_type);
--      return false;
-+      nfsmw_resultado = false;
-+      break;
-+  }
-+  if (nfsmw_medir) {
-+    const auto fin = NfsmwReloj::now();
-+    --nfsmw_prof;
-+    nfsmw_cp_paquete_ns[nfsmw_clave] += nfsmw_ns(fin - nfsmw_pila_desde[nfsmw_prof]);
-+    ++nfsmw_cp_paquete_n[nfsmw_clave];
-+    if (nfsmw_prof > 0) {
-+      nfsmw_pila_desde[nfsmw_prof - 1] = fin;
-+    }
-   }
-+  return nfsmw_resultado;
- }
- 
- bool CommandProcessor::ExecutePacketType0(memory::RingBuffer* reader, uint32_t packet) {
-@@ -804,8 +1024,61 @@
+@@ -948,8 +1024,61 @@
    // & 1 == predicate - when set, we do bin check to see if we should execute
    // the packet. Only type 3 packets are affected.
    // We also skip predicated swaps, as they are never valid (probably?).
@@ -384,14 +170,10 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
      if (!any_pass || opcode == PM4_XE_SWAP) {
        reader->AdvanceRead(count * sizeof(uint32_t));
        return true;
-@@ -1020,6 +1293,29 @@
+@@ -1168,6 +1297,25 @@
+   // (vsync adaptativo, tools/parche_vblank.py).
+   NfsmwAvisarSwap();
  
-   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
- 
-+  // PARCHE LOCAL - vblank: avisar al hilo del vblank de que hay fotograma nuevo
-+  // (vsync adaptativo, tools/parche_vblank.py).
-+  NfsmwAvisarSwap();
-+
 +  // PARCHE LOCAL - una pasada: el fotograma se acaba aqui. Lo aprendido pasa a
 +  // ser lo que se aplica en el siguiente. SOLO con el ajuste puesto: apagado no
 +  // hay nada que aprender, y antes escribia una linea "0 dibujos tirados" en el
@@ -414,49 +196,3 @@ diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.
    ++counter_;
    return true;
  }
-@@ -1050,6 +1346,9 @@
-   bool is_memory = (wait_info & 0x10) != 0;
- 
-   bool matched = false;
-+  // PARCHE LOCAL - tiempos: cuanto se espera aqui, contando desde la primera
-+  // comprobacion que falla.
-+  std::chrono::steady_clock::time_point nfsmw_registro_desde{};
-   do {
-     uint32_t value = 0;
-     if (is_memory) {
-@@ -1089,6 +1388,10 @@
-         matched = true;
-         break;
-     }
-+    if (!matched && nfsmw_registro_desde == std::chrono::steady_clock::time_point{}) {
-+      nfsmw_registro_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
-+      nfsmw_cp_registro_esperas.fetch_add(1, std::memory_order_relaxed);
-+    }
-     if (!matched) {
-       // Wait.
-       if (wait >= 0x100) {
-@@ -1097,7 +1400,9 @@
-           // User wants it fast and dangerous.
-           rex::thread::MaybeYield();
-         } else {
--          rex::thread::Sleep(std::chrono::milliseconds(wait / 0x100));
-+          // PARCHE LOCAL - vblank: despertar en cuanto llegue el vblank, que es
-+          // lo que suele desbloquear esta espera (tools/parche_vblank.py).
-+          NfsmwEsperarVblank(std::chrono::milliseconds(wait / 0x100));
-         }
-         rex::thread::SyncMemory();
-         ReturnFromWait();
-@@ -1112,6 +1417,13 @@
-     }
-   } while (!matched);
- 
-+  if (nfsmw_registro_desde != std::chrono::steady_clock::time_point{}) {
-+    nfsmw_cp_registro_ns.fetch_add(  // PARCHE LOCAL - tiempos
-+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
-+                     std::chrono::steady_clock::now() - nfsmw_registro_desde)
-+                     .count()),
-+        std::memory_order_relaxed);
-+  }
-   return true;
- }
- 
