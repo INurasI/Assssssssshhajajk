@@ -1,0 +1,212 @@
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index b9ea1fa..48c88db 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -89,6 +89,116 @@ extern "C" __attribute__((visibility("default"))) std::atomic<float> rex_guest_w
+ #include <rex/ui/vulkan/presenter.h>
+ #include <rex/ui/vulkan/util.h>
+ 
++// PARCHE LOCAL - fences: el vigia (ver tools/parche_fences.py).
++#include <condition_variable>
++#include <deque>
++#include <mutex>
++#include <thread>
++#if defined(__linux__)
++#include <pthread.h>
++#endif
++REXCVAR_DEFINE_BOOL(vulkan_vigia_fences, true, "GPU/Vulkan",
++                    "Un hilo aparte espera a los fences de los envios, para que el procesador "
++                    "de comandos no tenga que consultarlos")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++namespace {
++// Espera en orden a los fences de los envios y publica cuantos han acabado.
++// El procesador de comandos solo reciclaba un fence despues de que este hilo
++// lo diera por senalado, asi que nunca se reinicia uno que se este esperando.
++class NfsmwVigiaFences {
++ public:
++  ~NfsmwVigiaFences() { Parar(); }
++  bool activo() const { return hilo_.joinable(); }
++  void Iniciar(VkDevice device, PFN_vkWaitForFences esperar) {
++    if (hilo_.joinable()) {
++      return;
++    }
++    device_ = device;
++    esperar_ = esperar;
++    {
++      std::lock_guard<std::mutex> l(m_);
++      parar_ = false;
++      perdido_ = false;
++      cola_.clear();
++      completados_ = 0;
++    }
++    completados_publicados_.store(0, std::memory_order_release);
++    perdido_publicado_.store(false, std::memory_order_release);
++    hilo_ = std::thread([this] { Bucle(); });
++  }
++  void Parar() {
++    if (!hilo_.joinable()) {
++      return;
++    }
++    {
++      std::lock_guard<std::mutex> l(m_);
++      parar_ = true;
++    }
++    cv_nuevo_.notify_all();
++    hilo_.join();
++    cola_.clear();
++  }
++  void Encolar(VkFence fence) {
++    {
++      std::lock_guard<std::mutex> l(m_);
++      cola_.push_back(fence);
++    }
++    cv_nuevo_.notify_one();
++  }
++  // Fences senalados desde Iniciar, en el orden en que se encolaron.
++  uint64_t Completados() const { return completados_publicados_.load(std::memory_order_acquire); }
++  bool Perdido() const { return perdido_publicado_.load(std::memory_order_acquire); }
++  void EsperarHasta(uint64_t n) {
++    std::unique_lock<std::mutex> l(m_);
++    cv_hecho_.wait(l, [&] { return completados_ >= n || perdido_ || !hilo_.joinable(); });
++  }
++
++ private:
++  void Bucle() {
++#if defined(__linux__)
++    pthread_setname_np(pthread_self(), "GPU fences");
++#endif
++    std::unique_lock<std::mutex> l(m_);
++    for (;;) {
++      cv_nuevo_.wait(l, [&] { return parar_ || !cola_.empty(); });
++      if (cola_.empty()) {
++        break;
++      }
++      VkFence fence = cola_.front();
++      l.unlock();
++      const VkResult resultado = esperar_(device_, 1, &fence, VK_TRUE, UINT64_MAX);
++      l.lock();
++      if (resultado != VK_SUCCESS) {
++        perdido_ = true;
++        perdido_publicado_.store(true, std::memory_order_release);
++        cv_hecho_.notify_all();
++        break;
++      }
++      cola_.pop_front();
++      ++completados_;
++      completados_publicados_.store(completados_, std::memory_order_release);
++      cv_hecho_.notify_all();
++    }
++  }
++
++  VkDevice device_ = VK_NULL_HANDLE;
++  PFN_vkWaitForFences esperar_ = nullptr;
++  std::mutex m_;
++  std::condition_variable cv_nuevo_;
++  std::condition_variable cv_hecho_;
++  std::deque<VkFence> cola_;
++  uint64_t completados_ = 0;
++  bool parar_ = false;
++  bool perdido_ = false;
++  std::atomic<uint64_t> completados_publicados_{0};
++  std::atomic<bool> perdido_publicado_{false};
++  std::thread hilo_;
++};
++NfsmwVigiaFences nfsmw_vigia;
++// submission_completed_ cuando arranco el vigia: sus cuentas van desde ahi.
++uint64_t nfsmw_vigia_base = 0;
++}  // namespace
++
+ // Legacy backend compatibility aliases for shared readback controls.
+ REXCVAR_DEFINE_BOOL(vulkan_readback_resolve, false, "GPU/Vulkan",
+                     "Read render-to-texture results on the CPU")
+@@ -2140,6 +2250,7 @@ void VulkanCommandProcessor::ShutdownContext() {
+     dfn.vkDestroySemaphore(device, semaphore.second, nullptr);
+   }
+   submissions_in_flight_semaphores_.clear();
++  nfsmw_vigia.Parar();  // PARCHE LOCAL - fences: antes de destruir los fences
+   for (VkFence& fence : submissions_in_flight_fences_) {
+     dfn.vkDestroyFence(device, fence, nullptr);
+   }
+@@ -5135,6 +5246,29 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(uint64_t await_su
+ 
+   size_t fences_total = submissions_in_flight_fences_.size();
+   size_t fences_awaited = 0;
++  // PARCHE LOCAL - fences: con el vigia no se pregunta al driver (en Turnip
++  // cada consulta costaba ~8-12 ms); se lee lo que el vigia ha visto acabar.
++  if (nfsmw_vigia.activo()) {
++    if (await_submission > submission_completed_) {
++      const auto nfsmw_gpu_desde = std::chrono::steady_clock::now();
++      nfsmw_vigia.EsperarHasta(await_submission - nfsmw_vigia_base);
++      nfsmw_cp_gpu_ns.fetch_add(
++          uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                       std::chrono::steady_clock::now() - nfsmw_gpu_desde)
++                       .count()),
++          std::memory_order_relaxed);
++      nfsmw_cp_gpu_esperas.fetch_add(1, std::memory_order_relaxed);
++    }
++    if (nfsmw_vigia.Perdido()) {
++      device_lost_ = true;
++    }
++    const uint64_t nfsmw_hechos = nfsmw_vigia.Completados() + nfsmw_vigia_base;
++    if (nfsmw_hechos > submission_completed_) {
++      fences_awaited =
++          size_t(std::min<uint64_t>(nfsmw_hechos - submission_completed_, fences_total));
++    }
++    goto nfsmw_tras_consultar_fences;
++  }
+   if (await_submission > submission_completed_) {
+     // Await in a blocking way if requested.
+     // TODO(Triang3l): Await only one fence. "Fence signal operations that are
+@@ -5164,8 +5298,10 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(uint64_t await_su
+   // submission themselves can be executed out of order, but Xenia serializes
+   // that for simplicity.
+   while (fences_awaited < fences_total) {
++    // PARCHE LOCAL - fences: vkGetFenceStatus en vez de vkWaitForFences con
++    // tiempo 0 (tools/parche_fences.py).
+     VkResult fence_status =
+-        dfn.vkWaitForFences(device, 1, &submissions_in_flight_fences_[fences_awaited], VK_TRUE, 0);
++        dfn.vkGetFenceStatus(device, submissions_in_flight_fences_[fences_awaited]);
+     if (fence_status != VK_SUCCESS) {
+       if (fence_status == VK_ERROR_DEVICE_LOST) {
+         device_lost_ = true;
+@@ -5174,6 +5310,7 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(uint64_t await_su
+     }
+     ++fences_awaited;
+   }
++nfsmw_tras_consultar_fences:  // PARCHE LOCAL - fences
+   if (device_lost_) {
+     if (graphics_system_) {
+       graphics_system_->OnHostGpuLossFromAnyThread(true);
+@@ -5289,7 +5426,11 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
+   // is still available, and whether the await was successful.
+   uint64_t await_submission =
+       is_opening_frame ? closed_frame_submissions_[frame_current_ % kMaxFramesInFlight] : 0;
+-  CheckSubmissionFenceAndDeviceLoss(await_submission);
++  // PARCHE LOCAL - fences: consultar solo al abrir fotograma o si hay algo
++  // que esperar; en Turnip cada consulta cuesta ~8 ms (tools/parche_fences.py).
++  if (is_opening_frame || await_submission) {
++    CheckSubmissionFenceAndDeviceLoss(await_submission);
++  }
+   if (device_lost_ || submission_completed_ < await_submission) {
+     return false;
+   }
+@@ -5622,6 +5763,19 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+     // Increments the current submission number, going to the next submission.
+     submissions_in_flight_fences_.push_back(fence);
+     fences_free_.pop_back();
++    // PARCHE LOCAL - fences: el vigia espera a este fence. Arranca en el primer
++    // envio y se lleva todos los que haya en vuelo, en orden.
++    if (REXCVAR_GET(vulkan_vigia_fences)) {
++      if (!nfsmw_vigia.activo()) {
++        nfsmw_vigia_base = submission_completed_;
++        nfsmw_vigia.Iniciar(device, dfn.vkWaitForFences);
++        for (VkFence en_vuelo : submissions_in_flight_fences_) {
++          nfsmw_vigia.Encolar(en_vuelo);
++        }
++      } else {
++        nfsmw_vigia.Encolar(fence);
++      }
++    }
+ 
+     submission_open_ = false;
+   }

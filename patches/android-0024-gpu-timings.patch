@@ -1,0 +1,345 @@
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index 07db2a0..71b320b 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -46,6 +46,29 @@
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/user_module.h>
+ 
++// PARCHE LOCAL - tiempos: lo que el CP pasa esperando, en nanosegundos. Los
++// define src/graphics/vulkan/command_processor.cpp, que es quien los escribe
++// junto a la linea de fps.
++#include <atomic>
++#include <chrono>
++extern "C" std::atomic<uint64_t> nfsmw_cp_ocioso_ns;
++extern "C" std::atomic<uint64_t> nfsmw_cp_registro_ns;
++extern "C" std::atomic<uint32_t> nfsmw_cp_registro_esperas;
++extern "C" std::atomic<uint64_t> nfsmw_cp_primario_ns;
++extern "C" std::atomic<uint64_t> nfsmw_cp_rptr_ns;
++extern "C" std::atomic<uint32_t> nfsmw_cp_primarios;
++// Tiempo exclusivo por tipo de paquete: 0-127 los PM4 de tipo 3 por opcode,
++// 128 los de tipo 0 (escrituras de registros), 129 los de tipo 1 y 2. Solo
++// los toca el hilo del CP (tambien quien los imprime). Cuesta cuatro lecturas
++// del reloj por paquete (~14000 paquetes por fotograma en el menu 3D, 1-2 ms),
++// asi que va aparte y apagado por defecto.
++REXCVAR_DEFINE_BOOL(medir_paquetes, false, "GPU",
++                    "Medir el tiempo del procesador de comandos por tipo de paquete PM4 (log)");
++extern "C" {
++uint64_t nfsmw_cp_paquete_ns[130] = {};
++uint32_t nfsmw_cp_paquete_n[130] = {};
++}
++
+ REXCVAR_DEFINE_BOOL(vsync, true, "GPU", "Enable vertical sync");
+ 
+ REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
+@@ -232,6 +255,7 @@ void CommandProcessor::WorkerThreadMain() {
+       // We spin here waiting for new ones, as the overhead of waiting on our
+       // event is too high.
+       PrepareForWait();
++      const auto nfsmw_ocioso_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
+ #if !REX_PLATFORM_SWITCH
+       uint32_t loop_count = 0;
+ #endif
+@@ -254,6 +278,11 @@ void CommandProcessor::WorkerThreadMain() {
+         write_ptr_index = write_ptr_index_.load();
+       } while (worker_running_ && pending_fns_.empty() &&
+                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
++      nfsmw_cp_ocioso_ns.fetch_add(  // PARCHE LOCAL - tiempos
++          uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                       std::chrono::steady_clock::now() - nfsmw_ocioso_desde)
++                       .count()),
++          std::memory_order_relaxed);
+       ReturnFromWait();
+       if (!worker_running_ || !pending_fns_.empty()) {
+         continue;
+@@ -262,7 +291,9 @@ void CommandProcessor::WorkerThreadMain() {
+     assert_true(read_ptr_index_ != write_ptr_index);
+ 
+     // Execute. Note that we handle wraparound transparently.
++    const auto nfsmw_primario_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
+     read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
++    const auto nfsmw_primario_hasta = std::chrono::steady_clock::now();
+ 
+     // TODO(benvanik): use reader->Read_update_freq_ and only issue after moving
+     //     that many indices.
+@@ -270,6 +301,17 @@ void CommandProcessor::WorkerThreadMain() {
+       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(read_ptr_writeback_ptr_),
+                                        read_ptr_index_);
+     }
++    nfsmw_cp_primario_ns.fetch_add(
++        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(nfsmw_primario_hasta -
++                                                                      nfsmw_primario_desde)
++                     .count()),
++        std::memory_order_relaxed);
++    nfsmw_cp_rptr_ns.fetch_add(
++        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                     std::chrono::steady_clock::now() - nfsmw_primario_hasta)
++                     .count()),
++        std::memory_order_relaxed);
++    nfsmw_cp_primarios.fetch_add(1, std::memory_order_relaxed);
+ 
+     // FIXME: We're supposed to process the WAIT_UNTIL register at this point,
+     // but no games seem to actually use it.
+@@ -796,19 +838,58 @@ bool CommandProcessor::ExecutePacket(memory::RingBuffer* reader) {
+     REXGPU_WARN("GPU packet is CDCDCDCD - probably read uninitialized memory!");
+   }
+ 
++  // PARCHE LOCAL - tiempos: tiempo EXCLUSIVO por tipo de paquete. Un
++  // INDIRECT_BUFFER ejecuta paquetes dentro; mientras tanto su reloj se para,
++  // para no contar dos veces.
++  using NfsmwReloj = std::chrono::steady_clock;
++  static int nfsmw_pila_clave[32];
++  static NfsmwReloj::time_point nfsmw_pila_desde[32];
++  static int nfsmw_prof = 0;
++  auto nfsmw_ns = [](NfsmwReloj::duration d) {
++    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(d).count());
++  };
++  const int nfsmw_clave =
++      packet_type == 3 ? int((packet >> 8) & 0x7F) : 128 + int(packet_type != 0);
++  const bool nfsmw_medir = nfsmw_prof < 32 && REXCVAR_GET(medir_paquetes);
++  if (nfsmw_medir) {
++    const auto ahora = NfsmwReloj::now();
++    if (nfsmw_prof > 0) {
++      nfsmw_cp_paquete_ns[nfsmw_pila_clave[nfsmw_prof - 1]] +=
++          nfsmw_ns(ahora - nfsmw_pila_desde[nfsmw_prof - 1]);
++    }
++    nfsmw_pila_clave[nfsmw_prof] = nfsmw_clave;
++    nfsmw_pila_desde[nfsmw_prof] = ahora;
++    ++nfsmw_prof;
++  }
++  bool nfsmw_resultado;
+   switch (packet_type) {
+     case 0x00:
+-      return ExecutePacketType0(reader, packet);
++      nfsmw_resultado = ExecutePacketType0(reader, packet);
++      break;
+     case 0x01:
+-      return ExecutePacketType1(reader, packet);
++      nfsmw_resultado = ExecutePacketType1(reader, packet);
++      break;
+     case 0x02:
+-      return ExecutePacketType2(reader, packet);
++      nfsmw_resultado = ExecutePacketType2(reader, packet);
++      break;
+     case 0x03:
+-      return ExecutePacketType3(reader, packet);
++      nfsmw_resultado = ExecutePacketType3(reader, packet);
++      break;
+     default:
+       assert_unhandled_case(packet_type);
+-      return false;
++      nfsmw_resultado = false;
++      break;
+   }
++  if (nfsmw_medir) {
++    const auto fin = NfsmwReloj::now();
++    --nfsmw_prof;
++    nfsmw_cp_paquete_ns[nfsmw_clave] += nfsmw_ns(fin - nfsmw_pila_desde[nfsmw_prof]);
++    ++nfsmw_cp_paquete_n[nfsmw_clave];
++    if (nfsmw_prof > 0) {
++      nfsmw_pila_desde[nfsmw_prof - 1] = fin;
++    }
++  }
++  return nfsmw_resultado;
+ }
+ 
+ bool CommandProcessor::ExecutePacketType0(memory::RingBuffer* reader, uint32_t packet) {
+@@ -1117,6 +1198,9 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+   bool is_memory = (wait_info & 0x10) != 0;
+ 
+   bool matched = false;
++  // PARCHE LOCAL - tiempos: cuanto se espera aqui, contando desde la primera
++  // comprobacion que falla.
++  std::chrono::steady_clock::time_point nfsmw_registro_desde{};
+   do {
+     uint32_t value = 0;
+     if (is_memory) {
+@@ -1156,6 +1240,10 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+         matched = true;
+         break;
+     }
++    if (!matched && nfsmw_registro_desde == std::chrono::steady_clock::time_point{}) {
++      nfsmw_registro_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
++      nfsmw_cp_registro_esperas.fetch_add(1, std::memory_order_relaxed);
++    }
+     if (!matched) {
+       // Wait.
+       if (wait >= 0x100) {
+@@ -1181,6 +1269,13 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+     }
+   } while (!matched);
+ 
++  if (nfsmw_registro_desde != std::chrono::steady_clock::time_point{}) {
++    nfsmw_cp_registro_ns.fetch_add(  // PARCHE LOCAL - tiempos
++        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                     std::chrono::steady_clock::now() - nfsmw_registro_desde)
++                     .count()),
++        std::memory_order_relaxed);
++  }
+   return true;
+ }
+ 
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index 7bb09ea..b9ea1fa 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -19,6 +19,35 @@
+ // presents, measured over the last half second. C linkage and default
+ // visibility on purpose so an app-side overlay can read them with dlsym.
+ extern "C" __attribute__((visibility("default"))) std::atomic<float> rex_guest_fps{0.0f};
++// PARCHE LOCAL - tiempos: ver tools/parche_tiempos.py.
++extern "C" std::atomic<uint64_t> nfsmw_cp_ocioso_ns{0};
++extern "C" std::atomic<uint64_t> nfsmw_cp_registro_ns{0};
++extern "C" std::atomic<uint32_t> nfsmw_cp_registro_esperas{0};
++extern "C" std::atomic<uint64_t> nfsmw_cp_primario_ns{0};
++extern "C" std::atomic<uint64_t> nfsmw_cp_rptr_ns{0};
++extern "C" std::atomic<uint32_t> nfsmw_cp_primarios{0};
++static std::atomic<uint64_t> nfsmw_cp_gpu_ns{0};
++static std::atomic<uint32_t> nfsmw_cp_gpu_esperas{0};
++static std::atomic<uint64_t> nfsmw_cp_envio_ns{0};
++static std::atomic<uint32_t> nfsmw_cp_envios{0};
++static std::atomic<uint64_t> nfsmw_cp_dibujo_ns{0};
++static std::atomic<uint32_t> nfsmw_cp_dibujos{0};
++static std::atomic<uint64_t> nfsmw_cp_swap_ns{0};
++extern "C" uint64_t nfsmw_cp_paquete_ns[130];  // src/graphics/command_processor.cpp
++extern "C" uint32_t nfsmw_cp_paquete_n[130];
++REXCVAR_DECLARE(bool, medir_paquetes);  // idem
++// Suma a 'destino' el tiempo que vive.
++struct NfsmwCrono {
++  std::atomic<uint64_t>& destino;
++  std::chrono::steady_clock::time_point desde = std::chrono::steady_clock::now();
++  explicit NfsmwCrono(std::atomic<uint64_t>& d) : destino(d) {}
++  ~NfsmwCrono() {
++    destino.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                                   std::chrono::steady_clock::now() - desde)
++                                   .count()),
++                      std::memory_order_relaxed);
++  }
++};
+ 
+ // Frame time in milliseconds. The average shows the pace; the worst of the
+ // last half second shows the judder an average hides.
+@@ -2470,11 +2499,84 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
+       frontbuffer_height_unscaled, guest_output_width, guest_output_height,
+       static_cast<uint32_t>(frontbuffer_format));
+ 
++  // PARCHE LOCAL - tiempos: el reparto del tiempo del CP por fotograma, cada
++  // 5 s. Lleva su propia cuenta de fotogramas.
++  {
++    using RelojTiempos = std::chrono::steady_clock;
++    static RelojTiempos::time_point desde{};
++    static uint32_t fotogramas = 0;
++    const auto ahora = RelojTiempos::now();
++    if (desde == RelojTiempos::time_point{}) {
++      desde = ahora;
++    } else if (++fotogramas,
++               std::chrono::duration<double>(ahora - desde).count() >= 5.0) {
++      const double segundos = std::chrono::duration<double>(ahora - desde).count();
++      const double f = 1.0 / fotogramas;
++      auto ms = [f](std::atomic<uint64_t>& ns) {
++        return double(ns.exchange(0, std::memory_order_relaxed)) / 1e6 * f;
++      };
++      auto por = [f](std::atomic<uint32_t>& n) {
++        return double(n.exchange(0, std::memory_order_relaxed)) * f;
++      };
++      // registro, ocioso, dibujos y swap no se solapan (son paquetes o tramos
++      // distintos del bucle). GPU y vkQueueSubmit caen DENTRO de ellos: se dan
++      // aparte, como "de ello".
++      const double total = segundos * 1000.0 * f;
++      const double registro = ms(nfsmw_cp_registro_ns);
++      const double ocioso = ms(nfsmw_cp_ocioso_ns);
++      const double dibujos = ms(nfsmw_cp_dibujo_ns);
++      const double swap = ms(nfsmw_cp_swap_ns);
++      const double gpu = ms(nfsmw_cp_gpu_ns);
++      const double envio = ms(nfsmw_cp_envio_ns);
++      const double n_dibujos = por(nfsmw_cp_dibujos);
++      const double esperas_gpu = por(nfsmw_cp_gpu_esperas);
++      const double esperas_registro = por(nfsmw_cp_registro_esperas);
++      const double envios = por(nfsmw_cp_envios);
++      REXGPU_INFO(
++          "tiempos por fotograma: {:.1f} ms = registro {:.1f} + ocioso {:.1f} + dibujos "
++          "{:.1f} ({:.0f}) + swap {:.1f} + resto {:.1f} | de ello: GPU {:.1f} ({:.1f} "
++          "esperas), vkQueueSubmit {:.1f} ({:.1f}), {:.1f} esperas registro",
++          total, registro, ocioso, dibujos, n_dibujos, swap,
++          total - registro - ocioso - dibujos - swap, gpu, esperas_gpu, envio, envios,
++          esperas_registro);
++      if (REXCVAR_GET(medir_paquetes)) {
++        // Los paquetes que mas tiempo exclusivo se llevan.
++        int orden[130];
++        for (int i = 0; i < 130; ++i) {
++          orden[i] = i;
++        }
++        std::sort(std::begin(orden), std::end(orden), [](int a, int b) {
++          return nfsmw_cp_paquete_ns[a] > nfsmw_cp_paquete_ns[b];
++        });
++        std::string paquetes;
++        for (int k = 0; k < 8 && nfsmw_cp_paquete_ns[orden[k]]; ++k) {
++          const int i = orden[k];
++          paquetes += fmt::format(
++              "  {}{:02X} {:.2f} ms ({:.0f})", i < 128 ? "op" : "tipo",
++              i < 128 ? i : (i == 128 ? 0 : 1), double(nfsmw_cp_paquete_ns[i]) / 1e6 * f,
++              double(nfsmw_cp_paquete_n[i]) * f);
++        }
++        REXGPU_INFO("paquetes por fotograma:{}", paquetes);
++        std::fill(std::begin(nfsmw_cp_paquete_ns), std::end(nfsmw_cp_paquete_ns), 0);
++        std::fill(std::begin(nfsmw_cp_paquete_n), std::end(nfsmw_cp_paquete_n), 0);
++      }
++      const double primarios = por(nfsmw_cp_primarios);
++      const double primario = ms(nfsmw_cp_primario_ns);
++      const double rptr = ms(nfsmw_cp_rptr_ns);
++      REXGPU_INFO(
++          "bucle del CP por fotograma: ExecutePrimaryBuffer {:.1f} ms ({:.1f} veces), "
++          "escribir RPTR {:.2f} ms, fuera de ambos {:.1f} ms",
++          primario, primarios, rptr, total - primario - rptr);
++      fotogramas = 0;
++      desde = ahora;
++    }
++  }
+   system::X_VIDEO_MODE video_mode;
+   kernel::xboxkrnl::VdQueryVideoMode(&video_mode);
+   uint32_t display_width = std::max(uint32_t(1), uint32_t(video_mode.display_width));
+   uint32_t display_height = std::max(uint32_t(1), uint32_t(video_mode.display_height));
+ 
++  NfsmwCrono nfsmw_crono_swap(nfsmw_cp_swap_ns);  // PARCHE LOCAL - tiempos
+   presenter->RefreshGuestOutput(
+       guest_output_width, guest_output_height, display_width, display_height,
+       [this, guest_output_width, guest_output_height, frontbuffer_format, swap_texture_view,
+@@ -3657,6 +3759,8 @@ Shader* VulkanCommandProcessor::LoadShader(xenos::ShaderType shader_type, uint32
+ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t index_count,
+                                        IndexBufferInfo* index_buffer_info,
+                                        bool major_mode_explicit) {
++  NfsmwCrono nfsmw_crono_dibujo(nfsmw_cp_dibujo_ns);  // PARCHE LOCAL - tiempos
++  nfsmw_cp_dibujos.fetch_add(1, std::memory_order_relaxed);
+ #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
+   SCOPE_profile_cpu_f("gpu");
+ #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
+@@ -5037,9 +5141,16 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(uint64_t await_su
+     // defined by vkQueueSubmit additionally include in the first
+     // synchronization scope all commands that occur earlier in submission
+     // order."
++    const auto nfsmw_gpu_desde = std::chrono::steady_clock::now();  // PARCHE LOCAL - tiempos
+     VkResult wait_result =
+         dfn.vkWaitForFences(device, uint32_t(await_submission - submission_completed_),
+                             submissions_in_flight_fences_.data(), VK_TRUE, UINT64_MAX);
++    nfsmw_cp_gpu_ns.fetch_add(
++        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                     std::chrono::steady_clock::now() - nfsmw_gpu_desde)
++                     .count()),
++        std::memory_order_relaxed);
++    nfsmw_cp_gpu_esperas.fetch_add(1, std::memory_order_relaxed);
+     if (wait_result == VK_SUCCESS) {
+       fences_awaited += await_submission - submission_completed_;
+     } else {
+@@ -5484,7 +5595,11 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
+     {
+       ui::vulkan::VulkanDevice::Queue::Acquisition queue_acquisition =
+           vulkan_device->AcquireQueue(vulkan_device->queue_family_graphics_compute(), 0);
+-      submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);
++      {
++        NfsmwCrono nfsmw_crono_envio(nfsmw_cp_envio_ns);  // PARCHE LOCAL - tiempos
++        submit_result = dfn.vkQueueSubmit(queue_acquisition.queue(), 1, &submit_info, fence);
++      }
++      nfsmw_cp_envios.fetch_add(1, std::memory_order_relaxed);
+     }
+     if (submit_result != VK_SUCCESS) {
+       REXGPU_ERROR("Failed to submit a Vulkan command buffer");
