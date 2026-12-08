@@ -43,7 +43,10 @@ if ninja -C "$BUILD_DIR" -t targets all 2>/dev/null | grep "main_hook" > /dev/nu
   ninja -C "$BUILD_DIR" main_hook file_redirect_hook gsl_alloc_hook hook_impl
   find "$BUILD_DIR" sdk/out/linux-arm64 -name "libmain_hook.so" -o -name "libfile_redirect_hook.so" \
        -o -name "libgsl_alloc_hook.so" -o -name "libhook_impl.so" 2>/dev/null | while read -r so; do
-    cp -f "$so" "$BUILD_DIR/"
+    dest="$BUILD_DIR/$(basename "$so")"
+    if [ "$(readlink -f "$so")" != "$(readlink -f "$dest" 2>/dev/null || echo -)" ]; then
+      cp -f "$so" "$dest"
+    fi
   done
   echo "adrenotools hooks collected into $BUILD_DIR"
 fi

@@ -1,0 +1,20 @@
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 8a4c0a8..9b94608 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -155,6 +155,15 @@ if(REXGLUE_FIDELITYFX_SOURCE_DIR AND EXISTS "${REXGLUE_FIDELITYFX_SOURCE_DIR}/sd
+         "${REXGLUE_FIDELITYFX_SOURCE_DIR}/ffx-api/include"
+     )
+     target_compile_definitions(rexui PRIVATE REX_HAS_FIDELITYFX_SDK=1)
++else()
++    # PARCHE LOCAL - guest-output effects without the FidelityFX SDK sources.
++    # cas/fsr (CAS sharpening + FSR1 EASU/RCAS upscaling) run entirely on the
++    # precompiled shaders already in the tree; nothing under
++    # REX_HAS_FIDELITYFX_SDK includes ffx headers (those sit behind
++    # REX_HAS_FIDELITYFX_RUNTIME, the fsr2/fsr3 temporal runtime, and fail
++    # soft to a spatial EASU pass without it). This unlocks
++    # present_effect = cas|fsr with no external fetch.
++    target_compile_definitions(rexui PRIVATE REX_HAS_FIDELITYFX_SDK=1)
+ endif()
+ 
+ set(REXUI_HAS_FIDELITYFX_RUNTIME OFF)

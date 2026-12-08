@@ -53,6 +53,13 @@ class MiniNinjasApp : public rex::ReXApp {
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
 #if MINININJAS_ANDROID
+    // Guest output quality (android-0021): FSR1 (EASU+RCAS) replaces the
+    // bilinear stretch of the 360p-class guest image - the donor's headline
+    // quality lever. Only when nothing else set it: the config toml and the
+    // command line win. Switch back with present_effect = "bilinear"|"cas".
+    if (rex::cvar::GetFlagSource("present_effect") == rex::cvar::Source::kDefault) {
+      rex::cvar::SetFlagByName("present_effect", "fsr");
+    }
     // Adrenotools plumbing (android-0020): the adrenotools cvars are kInitOnly
     // and live in the Vulkan instance TU, so they are set by name. Only fill
     // them when the config toml has not: the user's values win.
