@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mini Ninjas</string>
+    <string name="permiso">Разрешить доступ к файлам</string>
+    <string name="buscar">Найти игру</string>
+    <string name="sin_permiso">Нужен доступ ко всем файлам — игра используется там, где уже лежит. Нажмите «Разрешить доступ к файлам».</string>
+    <string name="buscando">Поиск игры на устройстве…</string>
+    <string name="nada">Игра не найдена. Положите default.xex с файлами игры (или .iso) в любую папку на устройстве и нажмите «Найти игру».</string>
+    <string name="encontrados">Найдено: %d. Выберите игру.</string>
+</resources>

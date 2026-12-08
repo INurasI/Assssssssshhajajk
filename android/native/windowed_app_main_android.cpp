@@ -66,8 +66,13 @@ void AndroidMain(android_app* app) {
     const char* internal = app->activity->internalDataPath;
     const char* data = external ? external : internal;
     if (data) {
+      // The launcher (GameActivity) passes MINININJAS_GAME_ROOT via Os.setenv
+      // before this process starts; only fall back to the app folder when the
+      // game root has not been set (same contract as the donor launcher).
       static std::string game_root = std::string(data) + "/game";
-      setenv("MINININJAS_GAME_ROOT", game_root.c_str(), 1);
+      if (!std::getenv("MINININJAS_GAME_ROOT")) {
+        setenv("MINININJAS_GAME_ROOT", game_root.c_str(), 1);
+      }
       // First run: create the folder so the user can push game files without
       // guessing the scoped-storage path (see docs/ANDROID.md).
       std::error_code ec;
