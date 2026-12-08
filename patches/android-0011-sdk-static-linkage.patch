@@ -1,0 +1,29 @@
+--- a/src/graphics/CMakeLists.txt
++++ b/src/graphics/CMakeLists.txt
+@@ -96,9 +96,10 @@
+         ${REXGPU_XENOS_D3D12_SOURCES})
+ endif()
+ 
+-if(REXGLUE_PLATFORM_SWITCH)
++if(REXGLUE_PLATFORM_SWITCH OR ANDROID)
+     # Linked into the executable (gpu_plugin_loader.cpp calls rex_gpu_create
+-    # directly); a NRO cannot load plugins at run time.
++    # directly); a NRO cannot load plugins at run time, and the Android
++    # NativeActivity app is one libminininjas.so with no plugin dlopens.
+     add_library(rexgpu-xenos STATIC ${REXGPU_XENOS_SOURCES})
+ else()
+     add_library(rexgpu-xenos SHARED ${REXGPU_XENOS_SOURCES})
+--- a/src/system/CMakeLists.txt
++++ b/src/system/CMakeLists.txt
+@@ -48,8 +48,10 @@
+     xex_module.cpp
+ )
+ 
+-if(REXGLUE_PLATFORM_SWITCH)
++if(REXGLUE_PLATFORM_SWITCH OR ANDROID)
+     # A NRO is a single static executable: no shared libraries, no dlopen.
++    # The Android NativeActivity app is likewise one libminininjas.so, and its
++    # title-side symbols resolve only when linked together with the SDK.
+     add_library(rexruntime STATIC ${REXSYSTEM_SOURCES})
+ else()
+     add_library(rexruntime SHARED ${REXSYSTEM_SOURCES})

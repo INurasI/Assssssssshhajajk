@@ -1,0 +1,73 @@
+diff --git a/include/rex/main_android.h b/include/rex/main_android.h
+new file mode 100644
+index 0000000..8a8e48c
+--- /dev/null
++++ b/include/rex/main_android.h
+@@ -0,0 +1,20 @@
++/**
++ * @file        rex/main_android.h
++ * @brief       Title-provided Android host facts (see threading_posix.cpp).
++ *
++ * The Android platform layer of the title implements these; the SDK core
++ * queries them at startup. Added by the Android overlay patches of the
++ * Mini Ninjas port (see patches/).
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#pragma once
++
++namespace rex {
++
++/// Android API level of the running device (ro.build.version.sdk), e.g. 29.
++int GetAndroidApiLevel();
++
++}  // namespace rex
+diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
+index b52bf39..2cdcd55 100644
+--- a/src/core/memory_posix.cpp
++++ b/src/core/memory_posix.cpp
+@@ -53,8 +53,7 @@
+ 
+ #include <linux/ashmem.h>
+ 
+-// TODO(tomc): Android or maybe na. idk
+-// #include "xenia/base/main_android.h"
++#include <rex/main_android.h>
+ #endif
+ 
+ namespace rex {
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+index 5d26022..620c599 100644
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -288,8 +288,9 @@ static sem_t* RexCreateAnonymousSemaphore() {
+ class PosixConditionBase {
+  public:
+   PosixConditionBase() {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !defined(__ANDROID__)
+     // Use robust mutexes so waits can recover if owner thread terminates.
++    // bionic has no robust-mutex API at all.
+     pthread_mutexattr_t attr;
+     if (pthread_mutexattr_init(&attr) == 0) {
+       if (pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST) == 0) {
+@@ -328,7 +329,7 @@ class PosixConditionBase {
+         std::this_thread::sleep_for(std::min(remaining, std::chrono::microseconds(100)));
+       }
+     }
+-#elif REX_PLATFORM_LINUX
++#elif REX_PLATFORM_LINUX && !defined(__ANDROID__)
+     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+     int lock_result = pthread_mutex_lock(native_mutex);
+     if (lock_result == EOWNERDEAD) {
+@@ -387,7 +388,7 @@ class PosixConditionBase {
+       bool all_locked = true;
+ 
+       for (size_t i = 0; i < handles.size(); ++i) {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !defined(__ANDROID__)
+         auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
+         int result = pthread_mutex_trylock(native_mutex);
+         if (result == 0 || result == EOWNERDEAD) {

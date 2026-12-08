@@ -1,0 +1,20 @@
+--- a/cmake/rexglue_helpers.cmake
++++ b/cmake/rexglue_helpers.cmake
+@@ -104,6 +104,17 @@
+         return()
+     endif()
+ 
++    if(ANDROID)
++        # The Android entry point is the title's windowed_app_main_android.cpp
++        # (NativeActivity glue); only the ReXApp base class is shared here.
++        target_sources(${target_name} PRIVATE
++            ${REXGLUE_SHARE_DIR}/rex_app.cpp)
++        target_compile_definitions(${target_name} PRIVATE
++            REXGLUE_BUILD_CONFIG="$<CONFIG>")
++        rexglue_apply_target_settings(${target_name})
++        return()
++    endif()
++
+     target_sources(${target_name} PRIVATE
+         ${REXGLUE_SHARE_DIR}/windowed_app_main_sdl.cpp
+         ${REXGLUE_SHARE_DIR}/rex_app.cpp)

@@ -1,0 +1,79 @@
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp b/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp
+index a79623f..654eff0 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_audio_xma.cpp
+@@ -19,6 +19,7 @@
+ #include <rex/audio/xma/decoder.h>
+ #include <rex/kernel/xboxkrnl/private.h>
+ #include <chrono>
++#include <atomic>
+ 
+ #include <rex/memory/utils.h>
+ #include <rex/thread.h>
+@@ -430,6 +431,66 @@ u32 XMASetOutputBufferReadOffset_entry(mapped_void context_ptr, u32 value) {
+ u32 XMAGetOutputBufferWriteOffset_entry(mapped_void context_ptr) {
+   const u32 valor = XmaContextField(context_ptr, kXmaWriteOffsetWord, kXmaWriteOffsetShift);
+   FrenarSondeo(context_ptr, valor, false);
++
++  // PARCHE LOCAL - desatasco de la voz XMA (adapted from
++  // NFSMW-Recompiled-Mobile tools/parche_desatasco.py, GPL-3.0; our patch
++  // chain entry patches/android-0017-xma-voice-unstick.patch).
++  //
++  // This is where the game spins when a voice hangs: it polls the write
++  // offset, then the read offset, and starts over forever. The watchdog
++  // tracks one context at a time (the hung game polls one and only one) and
++  // looks for the exact impossible picture, all at once:
++  //   - output marked valid,
++  //   - both input buffers empty (the decoder cannot produce one sample),
++  //   - the two offsets differ (so the game never reaches its own "is the
++  //     buffer still valid?" escape, which only fires when the difference
++  //     hits zero).
++  // After 250 ms of that state give the game the answer its own code knows
++  // as "buffer finished": equalise the offsets and clear output_buffer_valid.
++  // Normal play never reaches this; when it fires it logs a warning, so a
++  // recurring hit points at a real pacing problem worth fixing properly.
++  {
++    const uint32_t direccion = context_ptr.guest_address();
++    static std::atomic<uint32_t> vigilado{0};
++    static std::atomic<int64_t> desde{0};
++
++    const int64_t ahora = std::chrono::duration_cast<std::chrono::milliseconds>(
++                              std::chrono::steady_clock::now().time_since_epoch())
++                              .count();
++
++    if (vigilado.load(std::memory_order_relaxed) != direccion) {
++      vigilado.store(direccion, std::memory_order_relaxed);
++      desde.store(ahora, std::memory_order_relaxed);
++    } else {
++      const int64_t llevo = ahora - desde.load(std::memory_order_relaxed);
++      if (llevo > 250) {
++        // Only load the full context past the threshold: this getter is on
++        // the game's hot polling path.
++        XMA_CONTEXT_DATA context(context_ptr);
++        const bool atascado = context.output_buffer_valid &&
++                              !context.input_buffer_0_valid && !context.input_buffer_1_valid &&
++                              context.output_buffer_write_offset != context.output_buffer_read_offset;
++
++        if (atascado) {
++          REXAPU_WARN(
++              "[desatasco] ctx={:08X} {} ms spinning with no input "
++              "(write={} read={}). Telling the game the buffer is finished.",
++              direccion, llevo, uint32_t(context.output_buffer_write_offset),
++              uint32_t(context.output_buffer_read_offset));
++
++          context.output_buffer_write_offset = context.output_buffer_read_offset;
++          context.output_buffer_valid = 0;
++          context.Store(context_ptr);
++
++          desde.store(ahora, std::memory_order_relaxed);
++          return context.output_buffer_write_offset;
++        }
++        // Not the impossible picture (healthy or paused voice): re-arm so the
++        // full context load happens at most once per window, not per call.
++        desde.store(ahora, std::memory_order_relaxed);
++      }
++    }
++  }
+   return valor;
+ }
+ 

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AndroidManifest for the Mini Ninjas Android port.
+     Structure adapted from NFSMW-Recompiled-Mobile (GPL-3.0-or-later),
+     android/app/src/main/AndroidManifest.xml (Copyright the
+     NFSMW-Recompiled-Mobile authors): launcher screen + the game in its own
+     :juego process, "All files access" so the game files are used where they
+     already live, game-mode hints for Android 12+. GPL-3.0-or-later combined
+     work. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.minininjas.android"
+    android:versionCode="1"
+    android:versionName="0.1.0-dev">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Los archivos del juego se usan DONDE ESTAN: el lanzador busca
+         default.xex / .iso en el almacenamiento y arranca desde esa carpeta.
+         Como en el original: Android 11+, acceso a todos los archivos;
+         Android 10, los permisos de almacenamiento de antes. La app no va a
+         Google Play, que limita MANAGE_EXTERNAL_STORAGE. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <application
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:hardwareAccelerated="true"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:isGame="true"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:requestLegacyExternalStorage="true"
+        android:extractNativeLibs="true"
+        android:theme="@android:style/Theme.Material">
+
+        <!-- (game_mode_config: los atributos android:allowGame* son de API 33 y
+             nuestro android.jar de compilacion es la API 30; se omite el
+             meta-data hasta tener un android.jar mas nuevo en el sandbox). -->
+
+        <!-- Perfilable desde adb (simpleperf) sin APK de depuracion. -->
+        <profileable android:shell="true" />
+
+        <!-- La pantalla de inicio: busca el juego y lo lanza. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- El juego, en proceso propio: las librerias nativas no se pueden
+             recargar, asi que cada partida empieza en un proceso limpio. -->
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:process=":juego"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation">
+            <meta-data android:name="android.app.lib_name" android:value="minininjas" />
+        </activity>
+    </application>
+</manifest>

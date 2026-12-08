@@ -1,0 +1,204 @@
+# CI: проверки, NDK-компиляция Android-слоя и смоук-линк Mini Ninjas.
+#
+# Полная сборка игры требует пользовательского default.xex (кодогенерация
+# выполняется локально, scripts/generate.sh — игровые данные в CI не попадают).
+# Здесь проверяются: целостность патчей SDK, синтаксис, применимость всех
+# патчей к чистому SDK, компиляция платформенного слоя настоящим NDK-clang
+# (arm64-v8a, libc++) против заголовков патченого SDK и полный линк
+# libmininicjas.so против стабов генерации (tools/ci/link_smoke).
+name: build
+
+on:
+  push:
+    branches: [main, 'arena/**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: Лint и патчи SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Контрольные суммы патчей
+        run: sha256sum -c patches/SHA256SUMS
+
+      - name: Синтаксис shell / python / node
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 -m py_compile android/tools/build_apk.py tools/*.py
+          shopt -s nullglob
+          for f in tools/perf/*.cjs tools/*.cjs tools/*.py; do
+            case "$f" in
+              *.cjs) node --check "$f" ;;
+            esac
+          done
+
+      - name: Применимость всех патчей к чистому SDK @ 678f3ff2
+        run: |
+          git clone --quiet --no-checkout https://github.com/nx-mod/rexglue-sdk-nx.git sdk-check
+          git -C sdk-check checkout --quiet --detach 678f3ff20ef4229b2653410da7e8328973b2f081
+          while read -r hash path; do
+            echo "== $path"
+            git -C sdk-check apply --check "$GITHUB_WORKSPACE/$path"
+            git -C sdk-check apply "$GITHUB_WORKSPACE/$path"
+          done < patches/SHA256SUMS
+          echo "all $(wc -l < patches/SHA256SUMS) patches apply cleanly"
+
+  android-compile:
+    name: NDK-компиляция Android-слоя
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: SDK (заголовки) с патчами
+        run: bash scripts/prepare-sdk.sh --headers-only
+
+      - name: Валидация rex::*-целей CMake (линк-строки)
+        run: python3 tools/check_cmake_targets.py
+
+      - name: Компиляция TU (arm64-v8a, NDK clang, C++23)
+        run: |
+          NDK="${ANDROID_NDK_ROOT:-$ANDROID_NDK_LATEST_HOME}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          fi
+          CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++"
+          GLUE="$NDK/sources/android/native_app_glue"
+          echo "NDK: $NDK"
+          # minininjas_pch.h генерируется codegen'ом (scripts/generate.sh);
+          # для compile-check без игровых данных — стаб tools/ci/minininjas_pch.h.
+          INCLUDES=(
+            -I sdk/include -I sdk/android_shim
+            -I sdk/thirdparty/simde -I sdk/thirdparty/fmt/include
+            -I sdk/thirdparty/spdlog/include -I sdk/thirdparty/xxHash
+            -I sdk/thirdparty/tomlplusplus -I sdk/thirdparty/vulkan-headers/include
+            -I sdk/thirdparty/vulkan-memory-allocator/include
+            -I sdk/thirdparty/spirv-headers/include -I sdk/thirdparty/utfcpp/source
+            -I sdk/thirdparty/o1heap -I sdk/thirdparty/inja/single_include
+            -I sdk/thirdparty/glslang
+            -I sdk/thirdparty/renderdoc -I shaders
+            -I android/native -I src -I tools/ci
+            -I "$GLUE"
+          )
+          status=0
+          : > compile.log
+          for tu in \
+            android/native/android_app_context.cpp \
+            android/native/android_surface.cpp \
+            android/native/android_window.cpp \
+            android/native/windowed_app_main_android.cpp \
+            android/native/android_audio_system.cpp \
+            android/native/android_input_driver.cpp \
+            android/native/haptics_android.cpp \
+            android/native/android_content_file.cpp \
+            src/minininjas_gpu_android.cpp \
+            src/minininjas_gpu.cpp \
+            src/minininjas_nativo_destinos.cpp \
+            src/minininjas_cvars.cpp \
+            src/minininjas_shaders.cpp \
+            src/minininjas_spv_audit.cpp \
+            shaders/ds_shader_library.cpp \
+            src/minininjas_coroutines.cpp \
+            src/minininjas_native.cpp \
+            src/minininjas_worker_barrier.cpp
+          do
+            echo "== $tu" | tee -a compile.log
+            if ! "$CLANG" --target=aarch64-linux-android29 -std=c++23 -fsyntax-only \
+                -DMINININJAS_ANDROID=1 -DMINININJAS_DEKO3D=0 -DMINININJAS_X360_VULKAN=1 \
+                "${INCLUDES[@]}" "$tu" >> compile.log 2>&1; then
+              status=1
+            fi
+          done
+          # Первые ошибки — в аннотации (устойчивый канал, если лог-блобы
+          # Actions временно недоступны), полный лог — в артефакт.
+          grep -m 20 "error:" compile.log | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          exit $status
+
+      - name: Загрузить compile.log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-log
+          path: compile.log
+          if-no-files-found: ignore
+
+  android-link:
+    name: Линк libminininjas.so (смоук без XEX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: SDK с патчами (полные сабмодули)
+        run: bash scripts/prepare-sdk.sh
+
+      - name: Конфигурация и линк libminininjas.so (NDK, стаб генерации)
+        run: |
+          NDK="${ANDROID_NDK_ROOT:-$ANDROID_NDK_LATEST_HOME}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          fi
+          echo "NDK: $NDK"
+          for d in sdk/thirdparty/*/; do
+            if [ -z "$(ls -A "$d" 2>/dev/null)" ]; then
+              echo "::error::empty thirdparty dir after prepare: $d"
+            fi
+          done
+          status=0
+          {
+            echo "== cmake configure"
+            cmake -G Ninja -S . -B build/link \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-29 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DMINININJAS_TARGET=android \
+              -DMINININJAS_LINK_SMOKE=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF \
+              -DMINININJAS_GENERATED_DIR="$GITHUB_WORKSPACE/tools/ci/link_smoke"
+            echo "== build"
+            cmake --build build/link
+          } > link.log 2>&1 || status=1
+          # Логи Actions из песочницы недоступны: ошибки — через аннотации.
+          grep -m 25 -E -B6 -A3 "CMake Error|error:|undefined reference|undefined symbol|fatal error" link.log | awk 'length($0) < 300' | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -25 link.log
+          ls -la build/link/*.so 2>/dev/null || true
+          exit $status
+
+      - name: Упаковать смоук-APK (без игровых данных)
+        run: |
+          status=0
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME/build-tools" 2>/dev/null || echo "no build-tools"
+            ls "$ANDROID_HOME/platforms" 2>/dev/null || echo "no platforms"
+            LIB="$(find build/link -name 'libmini*.so' | head -1)"
+            echo "lib: $LIB"
+            python3 android/tools/build_apk.py --lib "$LIB" --out mini-ninjas-smoke.apk
+          } > apk.log 2>&1 || status=1
+          grep -m 15 -E -B2 -A2 "error|Error|Traceback|not found|no " apk.log | awk 'length($0) < 300' | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -25 apk.log
+          ls -la mini-ninjas-smoke.apk 2>/dev/null || true
+          exit $status
+
+      - name: Загрузить смоук-APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-ninjas-smoke-apk
+          path: mini-ninjas-smoke.apk
+
+      - name: Загрузить link.log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-log
+          path: link.log
+          if-no-files-found: ignore

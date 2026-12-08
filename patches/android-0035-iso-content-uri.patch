@@ -1,0 +1,165 @@
+diff -ruN a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
+--- a/src/core/filesystem_posix.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/core/filesystem_posix.cpp	2026-12-08 09:01:45.901638982 +0000
+@@ -12,6 +12,7 @@
+ #include <assert.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <errno.h>
+ 
+ #include <iostream>
+ 
+@@ -316,6 +317,26 @@
+   return false;
+ }
+ 
++#if REX_PLATFORM_ANDROID
++// PARCHE LOCAL - URI content:// (tools/parche_iso.py)
++// Deteccion de URIs content:// de Android Storage Access Framework. La
++// apertura real (OpenAndroidContentFileDescriptor) la implementa la capa
++// Android en android/native/android_content_file.cpp; aqui queda una
++// version DEBIL que falla con ENOSYS para los enlaces que no llevan esa
++// capa (el rexglue de prueba de enlace). El simbolo fuerte gana.
++bool IsAndroidContentUri(const std::string_view source) {
++  return source.starts_with("content://");
++}
++
++__attribute__((weak)) int OpenAndroidContentFileDescriptor(const std::string_view uri,
++                                                           const char* mode) {
++  (void)uri;
++  (void)mode;
++  errno = ENOSYS;
++  return -1;
++}
++#endif  // REX_PLATFORM_ANDROID
++
+ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
+   std::vector<FileInfo> result;
+ 
+diff -ruN a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
+--- a/src/core/mapped_memory_posix.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/core/mapped_memory_posix.cpp	2026-12-08 08:47:34.311775896 +0000
+@@ -114,6 +114,17 @@
+       open_flags |= O_RDWR;
+       break;
+   }
++  // PARCHE LOCAL - ISO
++  //
++  // En Android la ISO llega como URI content:// del selector del sistema.
++  // Abrirla por ruta no vale -ni siquiera como /proc/self/fd/N, que reabre el
++  // fichero de verdad y choca con los permisos del almacenamiento compartido-,
++  // asi que el descriptor se le pide a Java.
++#if REX_PLATFORM_ANDROID
++  if (rex::filesystem::IsAndroidContentUri(path.string())) {
++    return OpenForAndroidContentUri(path.string(), mode, offset, length);
++  }
++#endif
+   int file_descriptor = open(path.c_str(), open_flags);
+   if (file_descriptor < 0) {
+     return nullptr;
+diff -ruN a/src/system/runtime.cpp b/src/system/runtime.cpp
+--- a/src/system/runtime.cpp	2026-12-08 08:47:34.311775896 +0000
++++ b/src/system/runtime.cpp	2026-12-08 08:47:34.315775923 +0000
+@@ -13,6 +13,8 @@
+ 
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
++#include <rex/filesystem.h>                            // PARCHE LOCAL - ISO
++#include <rex/filesystem/devices/disc_image_device.h>  // PARCHE LOCAL - ISO
+ #include <rex/filesystem/devices/host_path_device.h>
+ #include <rex/filesystem/devices/null_device.h>
+ #include <rex/filesystem/vfs.h>
+@@ -362,18 +364,44 @@
+     return true;
+   }
+ 
+-  auto abs_game_root = std::filesystem::absolute(game_data_root_);
+-  if (!std::filesystem::exists(abs_game_root)) {
+-    REXSYS_ERROR("Runtime::SetupVfs: game_data_root does not exist: {}", abs_game_root.string());
+-    return false;
++  // PARCHE LOCAL - ISO
++  //
++  // Una URI content:// de Android NO es una ruta: absolute() le pegaria delante
++  // el directorio de trabajo y exists() diria que no esta. Se deja tal cual y se
++  // abre mas abajo por el puente de Java.
++  bool es_uri_android = false;
++#if REX_PLATFORM_ANDROID
++  es_uri_android = rex::filesystem::IsAndroidContentUri(game_data_root_.string());
++#endif
++  auto abs_game_root = game_data_root_;
++  if (!es_uri_android) {
++    abs_game_root = std::filesystem::absolute(game_data_root_);
++    if (!std::filesystem::exists(abs_game_root)) {
++      REXSYS_ERROR("Runtime::SetupVfs: game_data_root does not exist: {}", abs_game_root.string());
++      return false;
++    }
+   }
+ 
+   // Mount game_data_root as \Device\Harddisk0\Partition1
+   auto mount_path = "\\Device\\Harddisk0\\Partition1";
+-  auto device = std::make_unique<rex::filesystem::HostPathDevice>(
+-      mount_path, abs_game_root, !REXCVAR_GET(allow_game_relative_writes));
++  // PARCHE LOCAL - ISO
++  //
++  // Un FICHERO -o una URI content:// en Android- es una imagen de disco y se
++  // monta con DiscImageDevice, que el SDK ya traia y nadie usaba. Una carpeta
++  // sigue yendo por HostPathDevice, como siempre.
++  std::unique_ptr<rex::filesystem::Device> device;
++  std::error_code ec_imagen;
++  if (es_uri_android || std::filesystem::is_regular_file(abs_game_root, ec_imagen)) {
++    REXSYS_INFO("Runtime::SetupVfs: game_data_root es una imagen de disco: {}",
++                abs_game_root.string());
++    device = std::make_unique<rex::filesystem::DiscImageDevice>(mount_path, abs_game_root);
++  } else {
++    device = std::make_unique<rex::filesystem::HostPathDevice>(
++        mount_path, abs_game_root, !REXCVAR_GET(allow_game_relative_writes));
++  }
+   if (!device->Initialize()) {
+-    REXSYS_ERROR("Runtime::SetupVfs: Failed to initialize host path device");
++    REXSYS_ERROR("Runtime::SetupVfs: Failed to initialize game data device ({})",
++                 abs_game_root.string());
+     return false;
+   }
+   if (!file_system_->RegisterDevice(std::move(device))) {
+diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
+--- a/src/ui/rex_app.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/ui/rex_app.cpp	2026-12-08 08:47:34.311775896 +0000
+@@ -227,7 +227,19 @@
+     rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
+     return false;
+   }
+-  if (!std::filesystem::is_directory(paths.game_data_root)) {
++  // PARCHE LOCAL - ISO
++  //
++  // Aqui se exigia un DIRECTORIO. Una imagen de disco es un fichero, y en
++  // Android puede llegar como URI content:// del selector del sistema, que no
++  // es una ruta del sistema de ficheros.
++  std::error_code ec_raiz;
++  bool raiz_valida = std::filesystem::is_directory(paths.game_data_root, ec_raiz) ||
++                     std::filesystem::is_regular_file(paths.game_data_root, ec_raiz);
++#if REX_PLATFORM_ANDROID
++  raiz_valida =
++      raiz_valida || rex::filesystem::IsAndroidContentUri(paths.game_data_root.string());
++#endif
++  if (!raiz_valida) {
+     auto msg = fmt::format("--game_data_root does not exist: {}", paths.game_data_root.string());
+     REXLOG_ERROR("{}", msg);
+     rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
+@@ -300,8 +312,16 @@
+     }
+     std::string host_tail{tail};
+     std::replace(host_tail.begin(), host_tail.end(), '\\', '/');
++    // PARCHE LOCAL - ISO
++    //
++    // Esta comprobacion previa traduce game:\ a una ruta del host, y eso solo
++    // tiene sentido si la raiz es una CARPETA. En una imagen de disco el XEX
++    // vive DENTRO, y de resolverlo se encarga el VFS en LoadXexImage, unas
++    // lineas mas abajo.
++    std::error_code ec_xex;
++    const bool raiz_es_carpeta = std::filesystem::is_directory(paths.game_data_root, ec_xex);
+     auto xex_host = paths.game_data_root / host_tail;
+-    if (!std::filesystem::is_regular_file(xex_host)) {
++    if (raiz_es_carpeta && !std::filesystem::is_regular_file(xex_host)) {
+       auto msg = fmt::format("Entrypoint XEX not found: {}", xex_host.string());
+       REXLOG_ERROR("{}", msg);
+       rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);

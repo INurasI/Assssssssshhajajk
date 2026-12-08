@@ -1,0 +1,85 @@
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index 001f36b..7bb09ea 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -11,6 +11,20 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <atomic>
++#include <chrono>
++
++// PARCHE LOCAL - guest fps counter (adapted from NFSMW-Recompiled-Mobile
++// tools/parche_fps.py, GPL-3.0, with attribution): the frames the GUEST
++// presents, measured over the last half second. C linkage and default
++// visibility on purpose so an app-side overlay can read them with dlsym.
++extern "C" __attribute__((visibility("default"))) std::atomic<float> rex_guest_fps{0.0f};
++
++// Frame time in milliseconds. The average shows the pace; the worst of the
++// last half second shows the judder an average hides.
++extern "C" __attribute__((visibility("default"))) std::atomic<float> rex_guest_frame_ms{0.0f};
++extern "C" __attribute__((visibility("default"))) std::atomic<float> rex_guest_worst_ms{0.0f};
++
+ #include <cstdint>
+ #include <cstring>
+ #include <iterator>
+@@ -2395,6 +2409,59 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
+           frontbuffer_width_scaled, frontbuffer_height_scaled);
+     }
+   }
++  // PARCHE LOCAL - guest fps counter (adapted from NFSMW-Recompiled-Mobile
++  // tools/parche_fps.py, GPL-3.0, with attribution).
++  //
++  // The frames the GUEST presents: one info line every five seconds - cheap
++  // and clean in logcat, where some ROMs cap output and an external count is
++  // not always possible. Every half second the short-window values feed the
++  // exported atomics an app overlay can read. This always runs on the command
++  // processor thread, so the statics need no lock.
++  {
++    using FpsClock = std::chrono::steady_clock;
++    static FpsClock::time_point fps_since{};
++    static FpsClock::time_point fps_since_short{};
++    static uint32_t fps_count = 0;
++    static uint32_t fps_count_short = 0;
++    static FpsClock::time_point fps_previous{};
++    static double fps_worst_ms = 0.0;
++    const auto fps_now = FpsClock::now();
++    if (fps_since == FpsClock::time_point{}) {
++      fps_since = fps_now;
++      fps_since_short = fps_now;
++    } else {
++      ++fps_count;
++      ++fps_count_short;
++      if (fps_previous != FpsClock::time_point{}) {
++        const double fps_this_ms =
++            std::chrono::duration<double, std::milli>(fps_now - fps_previous).count();
++        if (fps_this_ms > fps_worst_ms) {
++          fps_worst_ms = fps_this_ms;
++        }
++      }
++      fps_previous = fps_now;
++      const double fps_short =
++          std::chrono::duration<double>(fps_now - fps_since_short).count();
++      if (fps_short >= 0.5) {
++        rex_guest_fps.store(float(fps_count_short / fps_short), std::memory_order_relaxed);
++        rex_guest_frame_ms.store(float(fps_short * 1000.0 / fps_count_short),
++                                 std::memory_order_relaxed);
++        rex_guest_worst_ms.store(float(fps_worst_ms), std::memory_order_relaxed);
++        fps_worst_ms = 0.0;
++        fps_count_short = 0;
++        fps_since_short = fps_now;
++      }
++      const double fps_seconds = std::chrono::duration<double>(fps_now - fps_since).count();
++      if (fps_seconds >= 5.0) {
++        REXGPU_INFO("fps: {:.1f}  ({} frames in {:.1f} s, {:.1f} ms per frame)",
++                    fps_count / fps_seconds, fps_count, fps_seconds,
++                    fps_seconds * 1000.0 / fps_count);
++        fps_count = 0;
++        fps_since = fps_now;
++      }
++    }
++  }
++
+   REXGPU_DEBUG(
+       "XELOG_GPU PRESENT: swap_texture_view={:p} packet_size={}x{} src_size={}x{} "
+       "src_unscaled={}x{} guest_output_size={}x{} format={}",

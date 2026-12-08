@@ -1,0 +1,15 @@
+--- a/src/graphics/CMakeLists.txt
++++ b/src/graphics/CMakeLists.txt
+@@ -145,6 +145,12 @@
+     xxHash::xxhash
+ )
+ 
++# The vendored glslang SPIRV target does not always propagate its include
++# root; <SPIRV/SpvBuilder.h> is included by rex's spirv_builder.h.
++target_include_directories(rexgpu-xenos PRIVATE
++    ${PROJECT_SOURCE_DIR}/thirdparty/glslang
++)
++
+ if(REXGLUE_USE_VULKAN)
+     target_link_libraries(rexgpu-xenos PRIVATE
+         Vulkan::Headers

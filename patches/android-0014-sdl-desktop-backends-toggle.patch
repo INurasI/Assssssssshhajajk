@@ -1,0 +1,17 @@
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -300,8 +300,11 @@
+ 
+ # Linux video and audio backends. Both video drivers are always built so the
+ # one in use stays a runtime choice. Android uses the NativeActivity layer
+-# (no X11/Wayland dev packages): skip the desktop backends there.
+-if(UNIX AND NOT APPLE AND NOT ANDROID)
++# (no X11/Wayland dev packages): skip the desktop backends there. Hosts
++# without X11/Wayland/audio dev packages can set
++# REXGLUE_SDL_DESKTOP_BACKENDS=OFF (codegen tools run headless).
++option(REXGLUE_SDL_DESKTOP_BACKENDS "Build SDL X11/Wayland/audio desktop backends" ON)
++if(UNIX AND NOT APPLE AND NOT ANDROID AND REXGLUE_SDL_DESKTOP_BACKENDS)
+     set(SDL_X11               ON  CACHE BOOL "" FORCE)
+     set(SDL_WAYLAND           ON  CACHE BOOL "" FORCE)
+     set(SDL_ALSA              ON  CACHE BOOL "" FORCE)

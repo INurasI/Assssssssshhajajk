@@ -1,0 +1,51 @@
+diff --git a/include/rex/string/numeric.h b/include/rex/string/numeric.h
+index 85994c7..62f9313 100644
+--- a/include/rex/string/numeric.h
++++ b/include/rex/string/numeric.h
+@@ -26,8 +26,16 @@
+ #include <rex/string/utf8.h>
+ #include <rex/vec128.h>
+ 
+-#if REX_PLATFORM_MAC
++// libc++ does not provide floating-point std::from_chars on all versions
++// (Apple's does not; the Android NDK's only gained it with full charconv), so
++// the portable parser below is selected there.
++#if REX_PLATFORM_MAC || \
++    (defined(_LIBCPP_VERSION) && \
++     (!defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 202306L))
++#define REX_STRING_PORTABLE_FLOAT_FROM_CHARS 1
+ #include <locale.h>
++#else
++#define REX_STRING_PORTABLE_FLOAT_FROM_CHARS 0
+ #endif
+ 
+ namespace rex::string {
+@@ -114,7 +122,7 @@ inline T ifs(const std::string_view value, bool force_hex) {
+   return result;
+ }
+ 
+-#if REX_PLATFORM_MAC
++#if REX_STRING_PORTABLE_FLOAT_FROM_CHARS
+ template <typename T>
+ inline std::from_chars_result portable_float_from_chars(const char* first, const char* last,
+                                                         T& value) {
+@@ -189,7 +197,9 @@ inline T fpfs(const std::string_view value, bool force_hex) {
+     }
+     std::memcpy(&result, &pun, sizeof(PUN));
+   } else {
+-#if REX_PLATFORM_MAC
++// libc++ without floating-point from_chars (Apple's, and the Android NDK's
++// before the full charconv) needs the portable path too.
++#if REX_STRING_PORTABLE_FLOAT_FROM_CHARS
+     auto [p, error] = portable_float_from_chars(range.data(), range.data() + range.size(), result);
+ #else
+     auto [p, error] = std::from_chars(range.data(), range.data() + range.size(), result,
+@@ -316,7 +326,7 @@ inline vec128_t from_string<vec128_t>(const std::string_view value, bool force_h
+         assert_always();
+         return vec128_t();
+       }
+-#if REX_PLATFORM_MAC
++#if REX_STRING_PORTABLE_FLOAT_FROM_CHARS
+       auto result = detail::portable_float_from_chars(p, end, v.f32[i]);
+ #else
+       auto result = std::from_chars(p, end, v.f32[i], std::chars_format::general);

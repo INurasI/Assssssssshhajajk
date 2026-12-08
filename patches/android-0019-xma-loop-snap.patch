@@ -1,0 +1,99 @@
+diff --git a/include/rex/audio/xma/context.h b/include/rex/audio/xma/context.h
+index fad465a..c37750f 100644
+--- a/include/rex/audio/xma/context.h
++++ b/include/rex/audio/xma/context.h
+@@ -239,6 +239,11 @@ struct kPacketInfo {
+   uint8_t frame_count_ = 0;
+   uint8_t current_frame_ = 0;
+   uint32_t current_frame_size_ = 0;
++  // PARCHE LOCAL - xma edge: the first frame that starts at or after the
++  // requested offset, so a loop_start that misses the frame boundary can be
++  // snapped onto a real frame (ported from xenia-edge 5dd1cdb, BSD-3, via
++  // NFSMW-Recompiled-Mobile).
++  uint32_t current_frame_offset_ = 0;
+ 
+   bool isLastFrameInPacket() const {
+     return frame_count_ == 0 || current_frame_ == frame_count_ - 1;
+diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
+index 21acbd1..d2205d5 100644
+--- a/src/audio/xma_context.cpp
++++ b/src/audio/xma_context.cpp
+@@ -708,14 +708,32 @@ memory::RingBuffer XmaContext::PrepareOutputRingBuffer(XMA_CONTEXT_DATA* data) {
+ 
+ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
+   kPacketInfo packet_info = {};
++  packet_info.current_frame_offset_ = frame_offset;
+ 
+   const uint32_t first_frame_offset = xma::GetPacketFrameOffset(packet);
+   BitStream stream(packet, kBitsPerPacket);
+   stream.SetOffset(first_frame_offset);
+ 
++  // PARCHE LOCAL - xma edge: besides the frame starting exactly at the
++  // requested offset, record the first one starting at or after it, to unskew
++  // a loop_start that misses the frame boundary.
++  bool frame_resolved = false;
++  auto resolve_frame = [&](uint32_t offset, uint32_t size) {
++    if (!frame_resolved && offset >= frame_offset) {
++      frame_resolved = true;
++      packet_info.current_frame_offset_ = offset;
++    }
++    if (offset != frame_offset) {
++      return;
++    }
++    packet_info.current_frame_ = packet_info.frame_count_;
++    packet_info.current_frame_size_ = size;
++  };
++
+   if (frame_offset < first_frame_offset) {
+     packet_info.current_frame_ = 0;
+     packet_info.current_frame_size_ = first_frame_offset - frame_offset;
++    frame_resolved = true;
+   }
+ 
+   while (true) {
+@@ -724,9 +742,7 @@ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
+       // avoids marking the previous frame as the last one and skipping this one.
+       // Decode will join both fragments to get its full size.
+       if (stream.BitsRemaining()) {
+-        if (stream.offset_bits() == frame_offset) {
+-          packet_info.current_frame_ = packet_info.frame_count_;
+-        }
++        resolve_frame(static_cast<uint32_t>(stream.offset_bits()), 0);
+         packet_info.frame_count_++;
+       }
+       break;
+@@ -737,10 +753,7 @@ kPacketInfo XmaContext::GetPacketInfo(uint8_t* packet, uint32_t frame_offset) {
+       break;
+     }
+ 
+-    if (stream.offset_bits() == frame_offset) {
+-      packet_info.current_frame_ = packet_info.frame_count_;
+-      packet_info.current_frame_size_ = static_cast<uint32_t>(frame_size);
+-    }
++    resolve_frame(static_cast<uint32_t>(stream.offset_bits()), static_cast<uint32_t>(frame_size));
+ 
+     packet_info.frame_count_++;
+ 
+@@ -984,6 +997,22 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
+       (loop_start != data->loop_end || data->loop_subframe_skip <= data->loop_subframe_end);
+ 
+   kPacketInfo packet_info = GetPacketInfo(packet, relative_offset);
++
++  // PARCHE LOCAL - xma edge: games may write loop_start a bit before the frame
++  // start. With that skewed offset no size is found, the frame is taken for a
++  // split header, and the garbage size from the payload makes ffmpeg reject
++  // every packet - the voice stays muted for the rest of the match. Snap to
++  // the first frame at or after the offset when starting a loop iteration
++  // (ported from xenia-edge 5dd1cdb, BSD-3, via NFSMW-Recompiled-Mobile).
++  if (loop_start_skip_pending_ && packet_info.current_frame_offset_ != relative_offset) {
++    REXAPU_DEBUG(
++        "XmaContext {}: loop_start {} misses the frames of packet {}; snapping to {}", id(),
++        relative_offset, packet_index, packet_info.current_frame_offset_);
++    relative_offset = packet_info.current_frame_offset_;
++    data->input_buffer_read_offset = (packet_index * kBitsPerPacket) + relative_offset;
++    packet_info = GetPacketInfo(packet, relative_offset);
++  }
++
+   const uint32_t packet_to_skip = skip_count + 1;
+   const uint32_t next_packet_index = packet_index + packet_to_skip;
+ 

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Minimal pkg-config stand-in for sandbox builds where the real tool cannot
+# be installed. Answers for the modules the SDK configure requires; points
+# X11/xcb/wayland queries at the header+stub-lib shim in tools/host-shim.
+SHIM="$(cd "$(dirname "$0")/../host-shim" && pwd)"
+mod=""
+for a in "$@"; do case "$a" in -*) ;; *) mod="$a";; esac; done
+case "$*" in
+  *--version*) echo "0.29.2"; exit 0;;
+esac
+cflags="-I$SHIM/include"
+libs=""
+case "$mod" in
+  x11-xcb)          libs="-L$SHIM/lib -lX11-xcb -lxcb";;
+  wayland-client)   libs="-L$SHIM/lib -lwayland-client";;
+  xcb)              libs="-L$SHIM/lib -lxcb";;
+  x11)              libs="-L$SHIM/lib -lX11-xcb -lxcb";;
+esac
+case "$*" in
+  *--exists*) exit 0;;
+  *--modversion*) echo "1.0.0"; exit 0;;
+  *--cflags*) echo "$cflags"; exit 0;;
+  *--libs*) echo "$libs"; exit 0;;
+esac
+exit 0

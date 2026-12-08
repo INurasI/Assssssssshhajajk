@@ -1,0 +1,111 @@
+diff --git a/src/core/timer_queue.cpp b/src/core/timer_queue.cpp
+index 9b11cd5..be792b0 100644
+--- a/src/core/timer_queue.cpp
++++ b/src/core/timer_queue.cpp
+@@ -13,7 +13,12 @@
+ #include <condition_variable>
+ #include <forward_list>
+ #include <mutex>
++#if !defined(__ANDROID__)
+ #include <stop_token>
++#else
++#include <atomic>
++#include <thread>
++#endif
+ 
+ #include <rex/assert.h>
+ #include <rex/thread.h>
+@@ -38,17 +43,33 @@ class TimerQueue {
+ 
+  public:
+   TimerQueue() {
++#if !defined(__ANDROID__)
+     dispatch_thread_ =
+         std::jthread([this](std::stop_token stop_token) { TimerThreadMain(stop_token); });
++#else
++    // std::jthread/std::stop_token are API 35+ on Android (libc++ futex
++    // waits): a plain thread with a stop flag covers the dispatch loop.
++    dispatch_thread_ = std::thread([this] { TimerThreadMain(); });
++#endif
+   }
+ 
+   ~TimerQueue() {
+     // Wakes the dispatch thread out of its wait; std::jthread joins on
+     // destruction, before the members it uses are destroyed.
++#if !defined(__ANDROID__)
+     dispatch_thread_.request_stop();
++#else
++    stop_.store(true, std::memory_order_release);
++    cv_.notify_all();
++    dispatch_thread_.join();
++#endif
+   }
+ 
++#if !defined(__ANDROID__)
+   void TimerThreadMain(std::stop_token stop_token) {
++#else
++  void TimerThreadMain() {
++#endif
+     const auto comp = [](const std::shared_ptr<WaitItem>& left,
+                          const std::shared_ptr<WaitItem>& right) {
+       return left->due_ < right->due_;
+@@ -61,7 +82,11 @@ class TimerQueue {
+     // thread touches it, so it needs no lock.
+     std::forward_list<std::shared_ptr<WaitItem>> wait_queue;
+ 
++#if !defined(__ANDROID__)
+     while (!stop_token.stop_requested()) {
++#else
++    while (!stop_.load(std::memory_order_acquire)) {
++#endif
+       {
+         // Wait for new wait items or for the earliest one to be due, then take
+         // the new ones and add them to the sorted wait queue
+@@ -70,13 +95,22 @@ class TimerQueue {
+           std::unique_lock<std::mutex> lock(mutex_);
+           if (pending_.empty()) {
+             if (wait_queue.empty()) {
++#if !defined(__ANDROID__)
+               cv_.wait(lock, stop_token, has_pending);
++#else
++              cv_.wait(lock, [&] { return stop_.load(std::memory_order_acquire) || has_pending(); });
++#endif
+             } else {
+               // Bounded so a far-future due time never reaches the clock
+               // conversions inside the wait.
+               const auto limit = clock::now() + std::chrono::hours(1);
++#if !defined(__ANDROID__)
+               cv_.wait_until(lock, stop_token, std::min(wait_queue.front()->due_, limit),
+                              has_pending);
++#else
++              cv_.wait_until(lock, std::min(wait_queue.front()->due_, limit),
++                             [&] { return stop_.load(std::memory_order_acquire) || has_pending(); });
++#endif
+             }
+           }
+           wait_items.swap(pending_);
+@@ -138,7 +172,11 @@ class TimerQueue {
+     return wait_item_weak;
+   }
+ 
++#if !defined(__ANDROID__)
+   std::jthread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
++#else
++  std::thread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
++#endif
+ 
+  private:
+   // Wait items queued by the public API and not yet taken by the dispatch
+@@ -148,7 +186,12 @@ class TimerQueue {
+   std::forward_list<std::shared_ptr<WaitItem>> pending_;
+ 
+   // Declared last: it is stopped and joined before the members above go away.
++#if !defined(__ANDROID__)
+   std::jthread dispatch_thread_;
++#else
++  std::atomic<bool> stop_{false};
++  std::thread dispatch_thread_;
++#endif
+ };
+ 
+ rex::thread::TimerQueue timer_queue_;

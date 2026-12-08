@@ -1,0 +1,172 @@
+diff --git a/android_shim/rex/audio/android/android_audio_system.h b/android_shim/rex/audio/android/android_audio_system.h
+new file mode 100644
+index 0000000..7e14f29
+--- /dev/null
++++ b/android_shim/rex/audio/android/android_audio_system.h
+@@ -0,0 +1,33 @@
++/**
++ * @file        rex/audio/android/android_audio_system.h
++ * @brief       Shim for the AAudio backend provided by the title/platform layer
++ *
++ * The Android port of Mini Ninjas implements AndroidAudioSystem (an
++ * rex::audio::AudioSystem with AAudio output) in its android/native/ tree and
++ * defines AndroidAudioSystemShim::Create to return it. This shim header lets
++ * rex_app.cpp select the backend without the SDK depending on the title tree.
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#pragma once
++
++#include <memory>
++
++namespace rex::runtime {
++class FunctionDispatcher;
++}
++namespace rex::system {
++class IAudioSystem;
++}
++
++namespace rex::audio::android {
++
++struct AndroidAudioSystemShim {
++  // Defined by android/native/android_audio_system.cpp of the title.
++  static std::unique_ptr<rex::system::IAudioSystem> Create(
++      rex::runtime::FunctionDispatcher* function_dispatcher);
++};
++
++}  // namespace rex::audio::android
+diff --git a/src/audio/CMakeLists.txt b/src/audio/CMakeLists.txt
+index 1260153..1408d73 100644
+--- a/src/audio/CMakeLists.txt
++++ b/src/audio/CMakeLists.txt
+@@ -16,6 +16,9 @@ add_library(rex::audio ALIAS rexaudio)
+ if(REXGLUE_PLATFORM_SWITCH)
+     # libnx audout backend
+     target_sources(rexaudio PRIVATE switch/switch_audio_system.cpp)
++elseif(ANDROID)
++    # AAudio backend (android/native/android_audio_system.cpp) is provided by
++    # the title/platform layer; the shim header in android_shim/ declares it.
+ else()
+     # SDL backend
+     target_sources(rexaudio PRIVATE sdl/sdl_audio_system.cpp sdl/sdl_audio_driver.cpp)
+@@ -43,6 +46,9 @@ target_link_libraries(rexaudio
+     PUBLIC rexcore
+     PRIVATE libavcodec libavutil
+ )
+-if(NOT REXGLUE_PLATFORM_SWITCH)
++if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID)
+     target_link_libraries(rexaudio PUBLIC SDL3::SDL3)
+ endif()
++if(ANDROID)
++    target_include_directories(rexaudio PUBLIC ${REXGLUE_ROOT}/android_shim)
++endif()
+diff --git a/src/input/CMakeLists.txt b/src/input/CMakeLists.txt
+index edcc1fe..4593d71 100644
+--- a/src/input/CMakeLists.txt
++++ b/src/input/CMakeLists.txt
+@@ -31,6 +31,8 @@ target_include_directories(rexinput PUBLIC
+ )
+ if(REXGLUE_PLATFORM_SWITCH)
+     target_sources(rexinput PRIVATE switch/switch_input_driver.cpp)
++elseif(ANDROID)
++    # The gamepad/touch driver is provided by the title/platform layer.
+ elseif(WIN32)
+     target_sources(rexinput PRIVATE sdl/sdl_input_driver.cpp xinput/xinput_input_driver.cpp)
+ else()
+@@ -38,6 +40,6 @@ else()
+ endif()
+ 
+ target_link_libraries(rexinput PUBLIC rexcore rexui)
+-if(NOT REXGLUE_PLATFORM_SWITCH)
++if(NOT REXGLUE_PLATFORM_SWITCH AND NOT ANDROID)
+     target_link_libraries(rexinput PUBLIC SDL3::SDL3)
+ endif()
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index 79f0aa1..d550bd9 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -43,6 +43,13 @@ REXCVAR_DEFINE_BOOL(input_vibracion, false, "Input",
+                     "vibracion cero). true = la vibracion del juego");
+ namespace rex::input {
+ 
++// Android platform layer hook (android/native/android_input_driver.cpp of the
++// Mini Ninjas Android port): returns nullptr when no driver can be built.
++namespace android {
++std::unique_ptr<InputDriver> CreateAndroidInputDriver(rex::ui::Window* window,
++                                                      size_t window_z_order);
++}
++
+ namespace {
+ 
+ // Synthetic devices are parked past every physical ordinal so they cannot push
+@@ -379,6 +386,15 @@ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
+         input->AddDriver(std::move(switch_driver));
+       }
+     }
++#elif REX_PLATFORM_ANDROID
++    if (REXCVAR_GET(input_backend) == "android") {
++      // Gamepad/touch driver provided by the title/platform layer
++      // (android/native/android_input_driver.cpp of the Mini Ninjas Android port).
++      auto android_driver = android::CreateAndroidInputDriver(nullptr, 0);
++      if (android_driver && android_driver->Setup() == X_STATUS_SUCCESS) {
++        input->AddDriver(std::move(android_driver));
++      }
++    }
+ #else
+     if (REXCVAR_GET(input_backend) == "sdl") {
+       auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0);
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 71d6931..221c406 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -29,6 +29,14 @@ if(REXGLUE_PLATFORM_SWITCH)
+     list(APPEND REXUI_CORE_SOURCES
+         window_switch.cpp
+         windowed_app_context_switch.cpp)
++elseif(ANDROID)
++    # NativeActivity window and UI loop instead of SDL3. Window::Create and the
++    # WindowedAppContext subclass are provided by the title/platform layer
++    # (android/native/ of the Mini Ninjas Android port).
++    list(REMOVE_ITEM REXUI_CORE_SOURCES
++        sdl_virtual_key.cpp
++        window_sdl.cpp
++        windowed_app_context_sdl.cpp)
+ endif()
+ 
+ # Optional overlay dialogs
+@@ -78,6 +86,9 @@ endif()
+ if(REXGLUE_PLATFORM_SWITCH)
+     # ViNWindowSurface is header-only.
+     set(REXUI_PLATFORM_SOURCES)
++elseif(ANDROID)
++    # AndroidNativeWindowSurface is provided by the title/platform layer.
++    set(REXUI_PLATFORM_SOURCES)
+ elseif(WIN32)
+     set(REXUI_PLATFORM_SOURCES
+         surface_win.cpp
+diff --git a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
+index ffb1816..571f563 100644
+--- a/src/ui/rex_app.cpp
++++ b/src/ui/rex_app.cpp
+@@ -28,6 +28,8 @@
+ #include <rex/audio/audio_system.h>
+ #if REX_PLATFORM_SWITCH
+ #include <rex/audio/switch/switch_audio_system.h>
++#elif REX_PLATFORM_ANDROID
++#include <rex/audio/android/android_audio_system.h>
+ #else
+ #include <rex/audio/sdl/sdl_audio_system.h>
+ #endif
+@@ -333,6 +335,10 @@ bool ReXApp::SetupPresentation() {
+   config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
+ #if REX_PLATFORM_SWITCH
+   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::nx::SwitchAudioSystem);
++#elif REX_PLATFORM_ANDROID
++  // AAudio backend provided by the title/platform layer through the shim in
++  // rex/audio/android/android_audio_system.h (Android port of Mini Ninjas).
++  config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::android::AndroidAudioSystemShim);
+ #else
+   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
+ #endif

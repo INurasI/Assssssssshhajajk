@@ -1,0 +1,41 @@
+diff --git a/src/system/mmio_handler.cpp b/src/system/mmio_handler.cpp
+index 2b93005..249bc05 100644
+--- a/src/system/mmio_handler.cpp
++++ b/src/system/mmio_handler.cpp
+@@ -402,6 +402,23 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
+     }
+   }
+   if (!range) {
++    // PARCHE LOCAL - fallos baratos
++    //
++    // Primero el callback de la vigilancia de escritura: mira un bitmap en
++    // memoria y, si la pagina esta vigilada, la desprotege y avisa. Es el caso
++    // comun y no toca al sistema.
++    //
++    // La comprobacion de la carrera de abajo (otro hilo ya quito la vigilancia)
++    // usa QueryProtect, que en Linux y Android LEE /proc/self/maps ENTERO y lo
++    // parsea: en un movil se comia el 82 % del hilo principal del juego. Ahora
++    // solo se hace si el callback no reconoce el fallo.
++    if (access_violation_callback_) {
++      auto lock = global_critical_region_.Acquire();
++      if (access_violation_callback_(std::move(lock), access_violation_callback_context_,
++                                     fault_host_address, is_write)) {
++        return true;
++      }
++    }
+     // Recheck if the pages are still protected (race condition - another thread
+     // clears the watch we just hit).
+     // Do this under the lock so we don't introduce another race condition.
+@@ -414,12 +431,6 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
+       // Another thread has cleared this watch. Abort.
+       return true;
+     }
+-    // The address is not found within any range, so either a write watch or an
+-    // actual access violation.
+-    if (access_violation_callback_) {
+-      return access_violation_callback_(std::move(lock), access_violation_callback_context_,
+-                                        fault_host_address, is_write);
+-    }
+     return false;
+   }
+ 

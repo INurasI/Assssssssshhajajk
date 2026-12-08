@@ -1,0 +1,48 @@
+diff --git a/resources/templates/codegen/pch_h.inja b/resources/templates/codegen/pch_h.inja
+--- a/resources/templates/codegen/pch_h.inja
++++ b/resources/templates/codegen/pch_h.inja
+@@ -142,17 +142,41 @@
+ 
+ #define REX_RAW_ADDR(x) (base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
+ 
++// x86 volatile accesses already order like the guest (PPC) expects. ARM64
++// does not order plain volatile accesses across cores, so guest loads/stores
++// go through acquire/release atomics (ldar/stlr): with stlr->ldar pairing
++// this gives at least x86-TSO ordering, which is what the recompiled game
++// assumes. PPC sync/lwsync lower to the global lock macros further below.
++// Guest accesses are naturally aligned by the PPC ISA (alignment faults
++// otherwise), so the atomic builtins are well-defined here.
++#if defined(REX_ARCH_ARM64) && REX_ARCH_ARM64
++#define REX_LOAD_U8(x) __atomic_load_n((volatile u8*)REX_RAW_ADDR(x), __ATOMIC_ACQUIRE)
++#define REX_LOAD_U16(x) \
++  __builtin_bswap16(__atomic_load_n((volatile u16*)REX_RAW_ADDR(x), __ATOMIC_ACQUIRE))
++#define REX_LOAD_U32(x) \
++  __builtin_bswap32(__atomic_load_n((volatile u32*)REX_RAW_ADDR(x), __ATOMIC_ACQUIRE))
++#define REX_LOAD_U64(x) \
++  __builtin_bswap64(__atomic_load_n((volatile u64*)REX_RAW_ADDR(x), __ATOMIC_ACQUIRE))
++#define REX_STORE_U8(x, y) \
++  __atomic_store_n((volatile u8*)REX_RAW_ADDR(x), (u8)(y), __ATOMIC_RELEASE)
++#define REX_STORE_U16(x, y) \
++  __atomic_store_n((volatile u16*)REX_RAW_ADDR(x), __builtin_bswap16((u16)(y)), __ATOMIC_RELEASE)
++#define REX_STORE_U32(x, y) \
++  __atomic_store_n((volatile u32*)REX_RAW_ADDR(x), __builtin_bswap32((u32)(y)), __ATOMIC_RELEASE)
++#define REX_STORE_U64(x, y) \
++  __atomic_store_n((volatile u64*)REX_RAW_ADDR(x), __builtin_bswap64((u64)(y)), __ATOMIC_RELEASE)
++#else
+ #define REX_LOAD_U8(x) (*(volatile u8*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
+ #define REX_LOAD_U16(x) __builtin_bswap16(*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
+ #define REX_LOAD_U32(x) __builtin_bswap32(*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
+ #define REX_LOAD_U64(x) __builtin_bswap64(*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
+-#define REX_LOAD_STRING(x, len) \
+-  std::string_view(reinterpret_cast<const char*>(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)), (len))
+-
+ #define REX_STORE_U8(x, y)  (*(volatile u8*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = (y))
+ #define REX_STORE_U16(x, y) (*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap16(y))
+ #define REX_STORE_U32(x, y) (*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap32(y))
+ #define REX_STORE_U64(x, y) (*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap64(y))
++#endif
++#define REX_LOAD_STRING(x, len) \
++  std::string_view(reinterpret_cast<const char*>(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)), (len))
+ 
+ #define REX_MEMORY_SIZE 0x100000000ull
+ 

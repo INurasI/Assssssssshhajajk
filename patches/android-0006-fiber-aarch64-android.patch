@@ -1,0 +1,78 @@
+diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
+index bae1eb6..6d1194c 100644
+--- a/include/rex/thread/fiber.h
++++ b/include/rex/thread/fiber.h
+@@ -16,7 +16,7 @@
+ 
+ // Switch goes before Linux on purpose: platform.h turns on both, and
+ // Horizon has no <ucontext.h>.
+-#if REX_PLATFORM_SWITCH
++#if REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
+ #include <cstdint>
+ #include <vector>
+ #elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+@@ -30,8 +30,8 @@
+ #include <vector>
+ #endif
+ 
+-#if REX_PLATFORM_SWITCH
+-/// First C++ code that runs on a new Horizon fiber. It is called by the
++#if REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
++/// First C++ code that runs on a new fiber. It is called by the
+ /// assembly trampoline in fiber_switch.cpp, and never returns.
+ extern "C" [[noreturn]] void rex_fiber_trampoline(void);
+ #endif
+@@ -67,7 +67,7 @@ struct Fiber {
+ #if REX_PLATFORM_WIN32
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
+-#elif REX_PLATFORM_SWITCH
++#elif REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
+  public:
+   /// Registers AAPCS64 requires the callee to preserve. They are all that needs saving in a
+   /// cooperative context switch: the compiler has already saved the volatile ones before calling
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index aa8992e..af77033 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -63,7 +63,6 @@ elseif(UNIX)
+         dynlib_posix.cpp
+         exception_handler_posix.cpp
+         filesystem_posix.cpp
+-        fiber_posix.cpp
+         mapped_memory_posix.cpp
+         math_gcc.cpp
+         memory_posix.cpp
+@@ -74,6 +73,13 @@ elseif(UNIX)
+         system_posix.cpp
+         threading_posix.cpp
+     )
++    if(ANDROID)
++        # bionic has no ucontext: the aarch64 assembly backend with heap stacks
++        # (the Horizon fiber backend is host-agnostic).
++        target_sources(rexcore PRIVATE fiber_switch.cpp)
++    else()
++        target_sources(rexcore PRIVATE fiber_posix.cpp)
++    endif()
+ elseif(REXGLUE_PLATFORM_SWITCH)
+     # Horizon/libnx/devkitA64. CMAKE_SYSTEM_NAME is Generic, so neither WIN32 nor
+     # UNIX is set; most of the POSIX layer builds on newlib and the gaps go into
+diff --git a/src/core/fiber_switch.cpp b/src/core/fiber_switch.cpp
+index f9583f7..a18d9c8 100644
+--- a/src/core/fiber_switch.cpp
++++ b/src/core/fiber_switch.cpp
+@@ -29,7 +29,7 @@
+ 
+ #include <rex/platform.h>
+ 
+-#if REX_PLATFORM_SWITCH
++#if REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
+ 
+ #include <rex/thread/fiber.h>
+ 
+@@ -174,4 +174,4 @@ extern "C" [[noreturn]] void rex_fiber_trampoline(void) {
+   std::abort();
+ }
+ 
+-#endif  // REX_PLATFORM_SWITCH
++#endif  // REX_PLATFORM_SWITCH || REX_PLATFORM_ANDROID
