@@ -44,3 +44,4 @@ d16fa8e1fe189da656c8322297689d40eabe27f4eee7180e744b7f9de1bd4947  patches/androi
 bcd22374b90a26f99fc65d89de154da263b3545f07c3ee5457ab8f816b521125  patches/android-0032-driver-pipeline-cache.patch
 386b9719be70777d9a777ac50648a1ac285bedfda783d68e81d4d09124570a2b  patches/android-0033-advance-uploads.patch
 4d78f265854975c2dbc9d5c900c44d5d4b532ce1a150dc7d83ba9e2123f317cb  patches/android-0034-gpu-pass-knobs.patch
+ba8963dc67ce063f668316fc356d8af591f12fb22f48ee7e88f4cf5817fe06e2  patches/android-0035-iso-content-uri.patch
