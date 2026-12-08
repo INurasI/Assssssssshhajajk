@@ -1,0 +1,44 @@
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+index 8197bb4..073dca6 100644
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -424,7 +424,10 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+       queue_family.may_support_presentation = true;
+ #endif
+       if (queue_family.may_support_presentation) {
+-        queue_family.queues.resize(std::max(size_t(1), queue_family.queues.size()));
++        // PARCHE LOCAL - cola de presentar: una segunda cola, si la hay, para
++        // vkQueuePresentKHR (ver tools/parche_cola_presentar.py).
++        const size_t colas_presentar = queue_family_properties.queueCount >= 2 ? 2 : 1;
++        queue_family.queues.resize(std::max(colas_presentar, queue_family.queues.size()));
+         has_presentation_queue_family = true;
+       }
+     }
+diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
+index 7e692d6..96ba09e 100644
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -2291,8 +2291,22 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
+   present_info.pResults = nullptr;
+   VkResult present_result;
+   {
++    // PARCHE LOCAL - cola de presentar: en la segunda cola de la familia si
++    // existe. vkQueuePresentKHR puede quedarse esperando al fence del
++    // fotograma anterior (queueBuffer en Android), y en la cola 0 eso
++    // bloqueaba al procesador de comandos, que envia por ella.
++    const uint32_t cola_presentar =
++        vulkan_device_->queue_families()[paint_context_.present_queue_family].queues.size() > 1
++            ? 1
++            : 0;
++    static bool cola_presentar_dicha = false;
++    if (!cola_presentar_dicha) {
++      cola_presentar_dicha = true;
++      REXLOG_INFO("VulkanPresenter: presentando en la cola {} de la familia {}", cola_presentar,
++                  paint_context_.present_queue_family);
++    }
+     const VulkanDevice::Queue::Acquisition queue_acquisition =
+-        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, 0);
++        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, cola_presentar);
+     present_result = dfn.vkQueuePresentKHR(queue_acquisition.queue(), &present_info);
+   }
+   switch (present_result) {
