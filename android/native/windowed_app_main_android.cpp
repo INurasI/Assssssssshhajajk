@@ -18,6 +18,7 @@
 #include <rex/main_android.h>
 
 #include <android/api-level.h>
+#include <dlfcn.h>
 
 namespace rex {
 int GetAndroidApiLevel() {
@@ -82,6 +83,26 @@ void AndroidMain(android_app* app) {
       std::error_code ec;
       std::filesystem::create_directories(save_root, ec);
       std::filesystem::create_directories(cache_root, ec);
+    }
+    // Adrenotools plumbing (android-0020): the hook .so files ship in the APK
+    // and are extracted next to this library (extractNativeLibs=true), which
+    // is the app's nativeLibraryDir. Resolve it from our own load path and
+    // hand it to the cvars (consumed in MiniNinjasApp::OnPreSetup); adrenotools
+    // also needs a writable tmp folder on Android 9 and older.
+    {
+      Dl_info info{};
+      if (dladdr(reinterpret_cast<void*>(&rex::GetAndroidApiLevel), &info) && info.dli_fname) {
+        static std::string native_lib_dir =
+            std::filesystem::path(info.dli_fname).parent_path().string();
+        setenv("MINININJAS_NATIVE_LIB_DIR", native_lib_dir.c_str(), 1);
+        REXLOG_INFO("Android: native lib dir {} (adrenotools hooks)", native_lib_dir);
+      }
+      if (internal) {
+        static std::string tmp_dir = std::string(internal) + "/tmp";
+        setenv("MINININJAS_TMP_DIR", tmp_dir.c_str(), 1);
+        std::error_code ec;
+        std::filesystem::create_directories(tmp_dir, ec);
+      }
     }
     rex::input::android::HapticsInit(app->activity);
   }

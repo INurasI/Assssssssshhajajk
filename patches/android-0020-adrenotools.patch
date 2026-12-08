@@ -1,0 +1,170 @@
+diff --git a/include/rex/platform/dynlib.h b/include/rex/platform/dynlib.h
+index 859ee5d..14949b6 100644
+--- a/include/rex/platform/dynlib.h
++++ b/include/rex/platform/dynlib.h
+@@ -33,6 +33,13 @@ class DynamicLibrary {
+ 
+   bool Load(const std::filesystem::path& path, SymbolResolution mode = SymbolResolution::kLazy);
+   void Close();
++  // PARCHE LOCAL - Turnip: take over a handle already opened by another
++  // loader (adrenotools on Android). Close() releases it as if Load() had
++  // opened it.
++  void Adopt(void* handle) {
++    Close();
++    handle_ = handle;
++  }
+   explicit operator bool() const { return handle_ != nullptr; }
+ 
+   void* GetRawSymbol(const char* name) const;
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 3114b56..8a4c0a8 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -142,6 +142,12 @@ if(NOT REXGLUE_PLATFORM_SWITCH)
+     target_link_libraries(rexui PUBLIC SDL3::SDL3)
+ endif()
+ target_link_libraries(rexui PRIVATE utf8cpp)
++# PARCHE LOCAL - Turnip: custom Vulkan drivers via libadrenotools, when
++# thirdparty/CMakeLists.txt has built it (vendored BSD-2 sources).
++if(ANDROID AND TARGET adrenotools)
++    target_link_libraries(rexui PUBLIC adrenotools)
++    target_compile_definitions(rexui PRIVATE REX_HAS_ADRENOTOOLS=1)
++endif()
+ 
+ if(REXGLUE_FIDELITYFX_SOURCE_DIR AND EXISTS "${REXGLUE_FIDELITYFX_SOURCE_DIR}/sdk/include")
+     target_include_directories(rexui PRIVATE
+diff --git a/src/ui/vulkan/vulkan_instance.cpp b/src/ui/vulkan/vulkan_instance.cpp
+index 914b311..b58d92a 100644
+--- a/src/ui/vulkan/vulkan_instance.cpp
++++ b/src/ui/vulkan/vulkan_instance.cpp
+@@ -25,8 +25,43 @@
+ #include "vulkan_moltenvk.h"
+ #endif
+ 
++// PARCHE LOCAL - Turnip. REX_HAS_ADRENOTOOLS is set by src/ui/CMakeLists.txt
++// only when libadrenotools is vendored in thirdparty (BSD-2, bylaws).
++#if REX_PLATFORM_ANDROID && defined(REX_HAS_ADRENOTOOLS)
++#include <dlfcn.h>
++#include <adrenotools/driver.h>
++#endif
++
+ REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, true, "UI/Vulkan", "Log Vulkan debug messages");
+ 
++// PARCHE LOCAL - Turnip
++//
++// Filled by the Android app (command line or config toml). kInitOnly because
++// libvulkan is loaded once, when the instance is created: changing them later
++// has no effect.
++#if REX_PLATFORM_ANDROID
++REXCVAR_DEFINE_STRING(android_gpu_driver_dir, "", "UI/Vulkan",
++                      "Android: folder holding a custom Vulkan driver (app internal storage)")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++REXCVAR_DEFINE_STRING(android_gpu_driver_name, "", "UI/Vulkan",
++                      "Android: custom Vulkan driver .so name (e.g. Turnip). Empty = system driver")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++REXCVAR_DEFINE_STRING(android_native_lib_dir, "", "UI/Vulkan",
++                      "Android: the app's nativeLibraryDir, where the adrenotools hooks live")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++REXCVAR_DEFINE_STRING(android_tmp_dir, "", "UI/Vulkan",
++                      "Android: writable folder adrenotools needs on Android 9 and older")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++REXCVAR_DEFINE_BOOL(android_gpu_turbo, false, "UI/Vulkan",
++                    "Android (Adreno): disable KGSL GPU power control (device-wide, persistent; "
++                    "false restores it). Slower on Snapdragon 8 Elite")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++REXCVAR_DEFINE_STRING(android_turnip_debug, "", "UI/Vulkan",
++                      "Android: TU_DEBUG for a Turnip driver (Mesa debug options, e.g. "
++                      "noubwc,sysmem). Empty = none")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++#endif
++
+ namespace rex {
+ namespace ui {
+ namespace vulkan {
+@@ -74,8 +109,62 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
+     }
+     return nullptr;
+   }
++#else
++#if REX_PLATFORM_ANDROID && defined(REX_HAS_ADRENOTOOLS)
++  // PARCHE LOCAL - Turnip
++  //
++  // If the app asked for its own driver, open it with adrenotools and adopt
++  // the handle: from here on the rest of the function neither knows nor cares
++  // where the libvulkan came from. On failure fall back to the system driver.
++  {
++    const std::string& driver_name = REXCVAR_GET(android_gpu_driver_name);
++    if (!driver_name.empty()) {
++      // adrenotools concatenates folder + name without a separator.
++      std::string driver_dir = REXCVAR_GET(android_gpu_driver_dir);
++      if (!driver_dir.empty() && driver_dir.back() != '/') {
++        driver_dir += '/';
++      }
++      const std::string& hooks_dir = REXCVAR_GET(android_native_lib_dir);
++      const std::string& tmp_dir = REXCVAR_GET(android_tmp_dir);
++      // Turnip debug options (Mesa reads them at instance creation). '+' is
++      // accepted as a separator in addition to ','.
++      std::string tu_debug = REXCVAR_GET(android_turnip_debug);
++      for (char& c : tu_debug) {
++        if (c == '+') {
++          c = ',';
++        }
++      }
++      if (!tu_debug.empty()) {
++        setenv("TU_DEBUG", tu_debug.c_str(), 1);
++        REXLOG_INFO("Vulkan: TU_DEBUG={}", tu_debug);
++      }
++      void* handle = adrenotools_open_libvulkan(
++          RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, tmp_dir.empty() ? nullptr : tmp_dir.c_str(),
++          hooks_dir.c_str(), driver_dir.c_str(), driver_name.c_str(), nullptr, nullptr);
++      if (handle) {
++        vulkan_instance->loader_.Adopt(handle);
++        loader_loaded = true;
++        REXLOG_INFO("Vulkan: custom driver loaded with adrenotools: {}{}", driver_dir,
++                    driver_name);
++      } else {
++        REXLOG_WARN(
++            "Vulkan: adrenotools could not load {}{} (hooks in '{}'); using the system driver",
++            driver_dir, driver_name, hooks_dir);
++      }
++    }
++    // Always, even with false. KGSL_PROP_PWRCTRL is a DEVICE-WIDE setting that
++    // sticks until someone changes it: a turbo session left the GPU that way
++    // forever. And on a Snapdragon 8 Elite "turbo" pins a worse clock than
++    // the governor (14.6 vs 42 fps in the 3D menu), so running with false is
++    // both a restore and a valid setting.
++    adrenotools_set_turbo(REXCVAR_GET(android_gpu_turbo));
++  }
++  if (!loader_loaded) {
++    loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
++  }
+ #else
+   loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
++#endif
+   if (!loader_loaded) {
+     REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
+     return nullptr;
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+index bcdcdbe..79fb617 100644
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -320,6 +320,19 @@ if(NOT REXGLUE_PLATFORM_SWITCH)
+     add_subdirectory(sdl3)
+ endif()
+ 
++#=============================================================================
++# PARCHE LOCAL - Turnip: libadrenotools (BSD-2), Android only
++#
++# Not an SDK submodule: scripts/prepare-sdk.sh copies the vendored sources
++# from tools/libadrenotools. Without them nothing is built and the SDK stays
++# as before, on the system Vulkan driver. Besides the static library this
++# leaves four hook .so files (main_hook, file_redirect_hook, gsl_alloc_hook,
++# hook_impl) that the APK must ship in nativeLibraryDir.
++#=============================================================================
++if(ANDROID AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libadrenotools/CMakeLists.txt")
++    add_subdirectory(libadrenotools)
++endif()
++
+ #=============================================================================
+ # DXC API headers (vendored from DirectXShaderCompiler, runtime-loaded)
+ #=============================================================================

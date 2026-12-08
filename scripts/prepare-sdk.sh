@@ -27,6 +27,13 @@ if compgen -G "patches/android-*.patch" > /dev/null; then
     git -C sdk apply "../$p"
   done
 fi
+# Vendored BSD-2 dependencies that are not SDK submodules: libadrenotools
+# (custom Vulkan driver loading on Android, e.g. Turnip) + its
+# liblinkernsbypass. The SDK's thirdparty/CMakeLists.txt builds them only when
+# this folder exists (android-0020).
+if [ -d tools/libadrenotools ] && [ ! -d sdk/thirdparty/libadrenotools ]; then
+  cp -r tools/libadrenotools sdk/thirdparty/libadrenotools
+fi
 # --headers-only: just the header dependencies a compile-check needs
 # (CI runs this; the full build needs all submodules).
 if [ "${1:-}" = "--headers-only" ]; then

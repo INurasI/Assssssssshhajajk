@@ -52,6 +52,22 @@ class MiniNinjasApp : public rex::ReXApp {
   void OnPostInitLogging() override { rex::SetAllLevels(spdlog::level::warn); }
 
   void OnPreSetup(rex::RuntimeConfig& config) override {
+#if MINININJAS_ANDROID
+    // Adrenotools plumbing (android-0020): the adrenotools cvars are kInitOnly
+    // and live in the Vulkan instance TU, so they are set by name. Only fill
+    // them when the config toml has not: the user's values win.
+    if (rex::cvar::Query<std::string>("android_native_lib_dir").empty()) {
+      if (const char* native_lib_dir = std::getenv("MINININJAS_NATIVE_LIB_DIR");
+          native_lib_dir && *native_lib_dir) {
+        rex::cvar::SetFlagByName("android_native_lib_dir", native_lib_dir);
+      }
+    }
+    if (rex::cvar::Query<std::string>("android_tmp_dir").empty()) {
+      if (const char* tmp_dir = std::getenv("MINININJAS_TMP_DIR"); tmp_dir && *tmp_dir) {
+        rex::cvar::SetFlagByName("android_tmp_dir", tmp_dir);
+      }
+    }
+#endif
     minininjas::cpu::EnableNativeRamp(REXCVAR_GET(minininjas_native_ramp));
     minininjas::cpu::EnableWorkerWait(REXCVAR_GET(minininjas_worker_wait));
 #if MINININJAS_PGO_RECORD

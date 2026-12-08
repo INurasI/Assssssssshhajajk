@@ -35,4 +35,16 @@ cmake -G Ninja -S . -B "$BUILD_DIR" \
   -DMINININJAS_TARGET=android \
   -DREXGLUE_ENABLE_TRACY=OFF
 ninja -C "$BUILD_DIR" minininjas
+# Adrenotools hook libraries (android-0020): built only when the vendored
+# sources were copied into sdk/thirdparty (prepare-sdk.sh). Package them with
+# build_apk_lite.py so they land in nativeLibraryDir. NOTE: no grep -q here —
+# with pipefail its early exit SIGPIPEs ninja and fails the condition.
+if ninja -C "$BUILD_DIR" -t targets all 2>/dev/null | grep "main_hook" > /dev/null; then
+  ninja -C "$BUILD_DIR" main_hook file_redirect_hook gsl_alloc_hook hook_impl
+  find "$BUILD_DIR" sdk/out/linux-arm64 -name "libmain_hook.so" -o -name "libfile_redirect_hook.so" \
+       -o -name "libgsl_alloc_hook.so" -o -name "libhook_impl.so" 2>/dev/null | while read -r so; do
+    cp -f "$so" "$BUILD_DIR/"
+  done
+  echo "adrenotools hooks collected into $BUILD_DIR"
+fi
 echo "Built: $BUILD_DIR/libminininjas.so — package with android/tools/build_apk.py"

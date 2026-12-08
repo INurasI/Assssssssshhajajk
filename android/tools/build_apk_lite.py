@@ -42,17 +42,20 @@ def find_aapt2() -> pathlib.Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lib", required=True, type=pathlib.Path,
-                        help="built libmininicjas.so (arm64-v8a)")
+    parser.add_argument("--lib", required=True, type=pathlib.Path, nargs="+",
+                        help="built native libraries (arm64-v8a); all are packaged "
+                             "under lib/arm64-v8a/ with their own file names "
+                             "(the main lib plus any adrenotools hook .so files)")
     parser.add_argument("--out", required=True, type=pathlib.Path)
     parser.add_argument("--keystore", type=pathlib.Path, default=None,
                         help="unused (kept for build_apk.py compatibility); "
                              "sign-apk-py generates a debug key when absent")
     args = parser.parse_args()
 
-    lib: pathlib.Path = args.lib
-    if not lib.is_file():
-        sys.exit(f"missing library: {lib}")
+    libs: list[pathlib.Path] = args.lib
+    for lib in libs:
+        if not lib.is_file():
+            sys.exit(f"missing library: {lib}")
     if not MANIFEST.is_file():
         sys.exit(f"missing manifest: {MANIFEST}")
     if not ANDROID_JAR.is_file():
@@ -74,10 +77,13 @@ def main() -> None:
         "--min-sdk-version", "29", "--target-sdk-version", "29",
     ], check=True)
 
-    # 2. Add the native library (extractNativeLibs=true in the manifest, so
-    #    deflate is fine; sign-apk-py re-aligns entries while signing).
+    # 2. Add the native libraries (extractNativeLibs=true in the manifest, so
+    #    deflate is fine; sign-apk-py re-aligns entries while signing). Each
+    #    file keeps its own name: adrenotools looks its hooks up by name in
+    #    nativeLibraryDir.
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(lib, "lib/arm64-v8a/libmininicjas.so")
+        for lib in libs:
+            zf.write(lib, "lib/arm64-v8a/" + lib.name)
 
     # 3. Sign (v2+v3, auto debug key, zipalign-compatible output).
     sys.path.insert(0, str(SIGN_APK_PY))
