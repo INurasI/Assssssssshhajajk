@@ -125,6 +125,29 @@ adb logcat -s rex glUE | tee logcat.txt
 - Шейдер кэші `files/cache/` ішінде — backend/кэш күдікті болса өшіріңіз.
 - Сынақ тәртібі: бір уақытта **бір** өзгеріс енгізіп, F3/логпен салыстырыңыз.
 
+### Vulkan драйверін ауыстыру (қосымша, android-0020)
+
+Snapdragon-ның меншікті Vulkan драйвері Xenos эмуляциясының сирек кездесетін
+күй комбинацияларында ең жиі бұзылады. Жұмыс істейтін Android эмуляторлары
+Mesa **Turnip** (ашық Adreno драйвері) қолданады; порт оны libadrenotools
+арқылы жүктей алады. Үнсіз келуі — жүйелік драйвер (ештеңе өзгермейді).
+
+1. Драйвер `.so` файлын (мысалы, `libvulkan_freedreno.so`) қолданбаның
+   **ішкі** сақтау қалтасына қойыңыз (adrenotools `/sdcard`-тен жүктемейді).
+2. Конфиг томлына жазыңыз:
+
+```toml
+[Vulkan]
+android_gpu_driver_dir = "/sdcard/Android/data/org.minininjas.android/files"
+android_gpu_driver_name = "libvulkan_freedreno.so"
+```
+
+Қосымша тұтқалар: `android_turnip_debug` (Mesa TU_DEBUG, мысалы `noubwc`),
+`android_gpu_turbo` (KGSL қуат бақылауы — **бүкіл құрылғыға**, тұрақты;
+Snapdragon 8 Elite-де баяулатады, қалыпқа келтіру үшін `false` қойыңыз).
+Логта `Vulkan: custom driver loaded with adrenotools: ...` немесе сәтсіздік
+туралы ескерту + жүйелік драйверге қайту көрінеді.
+
 ## 7. Шектеулер
 
 - Тек arm64-v8a
