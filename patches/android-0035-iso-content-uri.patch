@@ -1,6 +1,26 @@
+diff -ruN a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
+--- a/src/core/filesystem_posix.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/core/filesystem_posix.cpp	2026-12-08 08:47:34.315775923 +0000
+@@ -316,6 +316,16 @@
+   return false;
+ }
+ 
++#if REX_PLATFORM_ANDROID
++// PARCHE LOCAL - URI content:// (tools/parche_iso.py)
++// Deteccion de URIs content:// de Android Storage Access Framework. La
++// apertura (OpenAndroidContentFileDescriptor) la implementa la capa
++// Android en android/native/android_content_file.cpp.
++bool IsAndroidContentUri(const std::string_view source) {
++  return source.starts_with("content://");
++}
++#endif  // REX_PLATFORM_ANDROID
++
+ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
+   std::vector<FileInfo> result;
+ 
 diff -ruN a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
---- a/src/core/mapped_memory_posix.cpp	2026-12-08 08:27:38.827545279 +0000
-+++ b/src/core/mapped_memory_posix.cpp	2026-12-08 08:27:38.827545279 +0000
+--- a/src/core/mapped_memory_posix.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/core/mapped_memory_posix.cpp	2026-12-08 08:47:34.311775896 +0000
 @@ -114,6 +114,17 @@
        open_flags |= O_RDWR;
        break;
@@ -20,8 +40,8 @@ diff -ruN a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
    if (file_descriptor < 0) {
      return nullptr;
 diff -ruN a/src/system/runtime.cpp b/src/system/runtime.cpp
---- a/src/system/runtime.cpp	2026-12-08 08:27:38.831545306 +0000
-+++ b/src/system/runtime.cpp	2026-12-08 08:27:38.835545334 +0000
+--- a/src/system/runtime.cpp	2026-12-08 08:47:34.311775896 +0000
++++ b/src/system/runtime.cpp	2026-12-08 08:47:34.315775923 +0000
 @@ -13,6 +13,8 @@
  
  #include <rex/chrono/clock.h>
@@ -84,8 +104,8 @@ diff -ruN a/src/system/runtime.cpp b/src/system/runtime.cpp
    }
    if (!file_system_->RegisterDevice(std::move(device))) {
 diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
---- a/src/ui/rex_app.cpp	2026-12-08 08:27:38.831545306 +0000
-+++ b/src/ui/rex_app.cpp	2026-12-08 08:27:38.831545306 +0000
+--- a/src/ui/rex_app.cpp	2026-12-08 08:47:34.307775869 +0000
++++ b/src/ui/rex_app.cpp	2026-12-08 08:47:34.311775896 +0000
 @@ -227,7 +227,19 @@
      rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
      return false;
