@@ -85,7 +85,7 @@ adb logcat -s MiniNinjas:V libc:V AndroidRuntime:E | tee log.txt
 
 - `Entrypoint XEX not found` — `files/game/default.xex` жоқ
 - Қара экран — Vulkan драйверін тексеріңіз (`vulkaninfo`), logcat-та
-  `mininicjas`/`spv` хабарларын қараңыз
+  `minininjas`/`spv` хабарларын қараңыз
 - 16 КБ беттегі құрылғылар: егер құрылғы 16 КБ беттермен жұмыс істесе,
   ақау белгілерін logcat-та хабарлаңыз (келесі патч дайындалады)
 
