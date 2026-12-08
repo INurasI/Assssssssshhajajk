@@ -1,6 +1,6 @@
 diff -ruN a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
---- a/src/core/mapped_memory_posix.cpp	2026-12-08 08:16:56.427198533 +0000
-+++ b/src/core/mapped_memory_posix.cpp	2026-12-08 08:16:56.431198560 +0000
+--- a/src/core/mapped_memory_posix.cpp	2026-12-08 08:27:38.827545279 +0000
++++ b/src/core/mapped_memory_posix.cpp	2026-12-08 08:27:38.827545279 +0000
 @@ -114,6 +114,17 @@
        open_flags |= O_RDWR;
        break;
@@ -20,8 +20,8 @@ diff -ruN a/src/core/mapped_memory_posix.cpp b/src/core/mapped_memory_posix.cpp
    if (file_descriptor < 0) {
      return nullptr;
 diff -ruN a/src/system/runtime.cpp b/src/system/runtime.cpp
---- a/src/system/runtime.cpp	2026-12-08 08:16:56.443198642 +0000
-+++ b/src/system/runtime.cpp	2026-12-08 08:16:56.439198614 +0000
+--- a/src/system/runtime.cpp	2026-12-08 08:27:38.831545306 +0000
++++ b/src/system/runtime.cpp	2026-12-08 08:27:38.835545334 +0000
 @@ -13,6 +13,8 @@
  
  #include <rex/chrono/clock.h>
@@ -84,22 +84,9 @@ diff -ruN a/src/system/runtime.cpp b/src/system/runtime.cpp
    }
    if (!file_system_->RegisterDevice(std::move(device))) {
 diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
---- a/src/ui/rex_app.cpp	2026-12-08 08:16:56.443198642 +0000
-+++ b/src/ui/rex_app.cpp	2026-12-08 08:16:56.435198587 +0000
-@@ -192,8 +192,10 @@
-   rex::InitLogging(log_config);
-   rex::RegisterLogLevelCallback();
- 
--  log_sink_ = std::make_shared<rex::LogCaptureSink>();
--  rex::AddSink(log_sink_);
-+  if (EnableBuiltinOverlays()) {
-+    log_sink_ = std::make_shared<rex::LogCaptureSink>();
-+    rex::AddSink(log_sink_);
-+  }
- 
-   OnPostInitLogging();
- 
-@@ -225,7 +227,19 @@
+--- a/src/ui/rex_app.cpp	2026-12-08 08:27:38.831545306 +0000
++++ b/src/ui/rex_app.cpp	2026-12-08 08:27:38.831545306 +0000
+@@ -227,7 +227,19 @@
      rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
      return false;
    }
@@ -120,7 +107,7 @@ diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
      auto msg = fmt::format("--game_data_root does not exist: {}", paths.game_data_root.string());
      REXLOG_ERROR("{}", msg);
      rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
-@@ -298,8 +312,16 @@
+@@ -300,8 +312,16 @@
      }
      std::string host_tail{tail};
      std::replace(host_tail.begin(), host_tail.end(), '\\', '/');
@@ -138,34 +125,3 @@ diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
        auto msg = fmt::format("Entrypoint XEX not found: {}", xex_host.string());
        REXLOG_ERROR("{}", msg);
        rex::ShowSimpleMessageBox(rex::SimpleMessageBoxType::Error, msg);
-@@ -372,8 +394,8 @@
-     return false;
-   }
- 
--  // Set window title with SDK build stamp
--  std::string title = std::string(GetName()) + " " + REXGLUE_BUILD_TITLE;
-+  std::string title = std::string(GetName());
-+  if (EnableBuiltinOverlays()) title += " " REXGLUE_BUILD_TITLE;
-   window_->SetTitle(title);
- 
-   window_->AddListener(this);
-@@ -426,6 +448,10 @@
-   // gated eager font upload in SetImmediateDrawer is skipped (font uploads
-   // lazily on the first Draw instead).
-   imgui_drawer_->SetPresenterAndImmediateDrawer(presenter, drawer);
-+  if (!EnableBuiltinOverlays()) {
-+    OnCreateDialogs(imgui_drawer_.get());
-+    return;
-+  }
-   rex::ui::RegisterBind("bind_debug_overlay", "F3", "Toggle debug overlay", [this] {
-     if (debug_overlay_) {
-       debug_overlay_.reset();
-@@ -491,7 +517,7 @@
-      * session. By creating it only when the first event arrives, the game presents every frame it
-      * renders.
-      */
--    if (achievement_notification_listener_ == 0 && runtime_ && runtime_->kernel_state()) {
-+    if (EnableBuiltinOverlays() && achievement_notification_listener_ == 0 && runtime_ && runtime_->kernel_state()) {
-       achievement_notification_listener_ = achievements().RegisterNotificationCallback(
-           [this](const rex::system::AchievementEvent& event) {
-             rex::system::AchievementEvent copia = event;

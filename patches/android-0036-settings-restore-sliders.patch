@@ -1,6 +1,6 @@
 diff -ruN a/src/ui/overlay/settings_overlay.cpp b/src/ui/overlay/settings_overlay.cpp
---- a/src/ui/overlay/settings_overlay.cpp	2026-12-08 08:20:06.792451459 +0000
-+++ b/src/ui/overlay/settings_overlay.cpp	2026-12-08 08:20:06.792451459 +0000
+--- a/src/ui/overlay/settings_overlay.cpp	2026-12-08 08:27:47.999608429 +0000
++++ b/src/ui/overlay/settings_overlay.cpp	2026-12-08 08:27:48.003608456 +0000
 @@ -13,9 +13,28 @@
  #include <rex/cvar.h>
  #include <rex/string.h>
@@ -286,8 +286,8 @@ diff -ruN a/src/ui/overlay/settings_overlay.cpp b/src/ui/overlay/settings_overla
  }
  
 diff -ruN a/src/ui/rex_app.cpp b/src/ui/rex_app.cpp
---- a/src/ui/rex_app.cpp	2026-12-08 08:20:06.800451511 +0000
-+++ b/src/ui/rex_app.cpp	2026-12-08 08:20:06.796451485 +0000
+--- a/src/ui/rex_app.cpp	2026-12-08 08:27:47.999608429 +0000
++++ b/src/ui/rex_app.cpp	2026-12-08 08:27:48.003608456 +0000
 @@ -60,6 +60,11 @@
  #include <fmt/format.h>
  #include <imgui.h>
